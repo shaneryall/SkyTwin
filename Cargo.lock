@@ -63,11 +63,11 @@ dependencies = [
 
 [[package]]
 name = "fayde-catalog"
-version = "0.3.3"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b10a27c59c9901bb6dfd7ca1b6693abde4ce9c1f2d94c9607a650573d4d50f74"
+checksum = "cf9afc6766997923e2e4c7d6cb33fb53dba9c30a56bedb9d0bbb8af72720a84a"
 dependencies = [
- "fayde-core",
+ "fayde-core 0.5.0",
 ]
 
 [[package]]
@@ -75,6 +75,15 @@ name = "fayde-core"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4dce84bd5b4be2a5aec4fbab27d4d027c56d18a8089e870ee9863cb3033e2dbe"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "fayde-core"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30d7e241ad4c73f46fe80494fd4b79b36c305390e81924e1ee8b89064040c430"
 dependencies = [
  "libm",
 ]
@@ -296,7 +305,7 @@ name = "skytwin-core"
 version = "0.1.0"
 dependencies = [
  "fayde-catalog",
- "fayde-core",
+ "fayde-core 0.3.3",
  "libm",
  "serde",
  "serde_json",
