@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::camera::Camera;
 use crate::detector::{Cti, Dark, HotPixels, Radiation};
-use crate::param::{Dist, DrawCtx, Param};
+use crate::param::{validate_groups, DrawCtx, Param};
 use crate::rng::Rng;
 use crate::scene::Scene;
 
@@ -590,7 +590,8 @@ impl Profile {
     /// On the first invalid setting, with a message naming it.
     pub fn validate(&self) -> Result<(), String> {
         self.camera.validate()?;
-        for (i, p) in self.params().iter().enumerate() {
+        let params = self.params();
+        for (i, (_, p)) in params.iter().enumerate() {
             p.validate(&format!("setting {i}"))?;
         }
         if let Some(m) = self.radiation.as_ref().and_then(|r| r.rate_map.as_ref()) {
@@ -625,18 +626,7 @@ impl Profile {
         {
             return Err("hot_pixels.density_per_mpix must be ≥ 0".into());
         }
-        let mut groups = std::collections::HashMap::<&str, usize>::new();
-        for p in self.params() {
-            if let Param::Dist(Dist::EmpiricalLinked(l)) = p {
-                let n = *groups.entry(l.group.as_str()).or_insert(l.values.len());
-                if n != l.values.len() {
-                    return Err(format!(
-                        "linked group {:?}: lists differ in length",
-                        l.group
-                    ));
-                }
-            }
-        }
+        validate_groups(params)?;
         if let Some(p) = &self.processing {
             let (lo, hi) = p.clip_range();
             if lo > hi {
@@ -666,7 +656,7 @@ impl Profile {
     }
 
     /// Every [`Param`] setting, for checks.
-    fn params(&self) -> Vec<&Param> {
+    fn params(&self) -> Vec<(&'static str, &Param)> {
         let mut v = vec![];
         v.extend(self.sky_e_per_s.iter());
         if let Some(p) = &self.processing {
@@ -675,12 +665,6 @@ impl Profile {
         v.extend(self.temperature_c.iter());
         if let Some(d) = &self.dark {
             v.push(&d.e_per_s_at_ref);
-        }
-        if let Some(h) = &self.hot_pixels {
-            v.push(&h.e_per_s_at_ref);
-        }
-        if let Some(r) = &self.rts_pixels {
-            v.extend([&r.high_e_per_s_at_ref, &r.mean_high_s, &r.mean_low_s]);
         }
         if let Some(r) = &self.radiation {
             v.push(&r.rate_per_cm2_s);
@@ -712,11 +696,17 @@ impl Profile {
                 &p.wobble_rms_arcsec,
                 &p.wobble_time_s,
                 &p.drift_arcsec_per_s,
+                &p.drift_turn_deg_per_s,
+                &p.roll_rate_deg_per_s,
                 &p.jump_rate_per_s,
                 &p.jump_arcsec,
                 &p.blur_arcsec,
             ] {
                 v.extend(q.iter());
+            }
+            if let Some(h) = &p.header {
+                v.extend(h.error_arcsec.iter());
+                v.extend(h.roll_error_deg.iter());
             }
             for o in &p.oscillations {
                 v.extend([&o.amplitude_arcsec, &o.period_s]);
@@ -736,7 +726,27 @@ impl Profile {
                 v.extend([&p.period_px, &p.angle_deg, &p.amplitude_adu]);
             }
         }
-        v
+        if let Some(f) = &self.readout_faults {
+            v.extend([&f.bands, &f.band_rows]);
+            v.extend(f.noise_rms_adu.iter());
+        }
+        if let Some(f) = self.header.as_ref().and_then(|h| h.wrong_wcs.as_ref()) {
+            v.extend([&f.offset_arcmin, &f.roll_deg]);
+            v.extend(f.scale_error.iter());
+        }
+        let mut params: Vec<_> = v.into_iter().map(|p| ("frame", p)).collect();
+        if let Some(h) = &self.hot_pixels {
+            params.push(("hot pixel", &h.e_per_s_at_ref));
+        }
+        if let Some(r) = &self.rts_pixels {
+            params.extend(
+                [&r.high_e_per_s_at_ref, &r.mean_high_s, &r.mean_low_s].map(|p| ("RTS pixel", p)),
+            );
+        }
+        if let Some(d) = self.flat.as_ref().and_then(|f| f.dust.as_ref()) {
+            params.extend([("dust", &d.depth), ("dust", &d.radius_px)]);
+        }
+        params
     }
 
     /// Generator for per-frame settings, from the frame seed.
@@ -761,8 +771,16 @@ impl Profile {
     /// a pattern period or PSF FWHM not positive, a tail `beta` not above
     /// 1, or PSF wing and tail fractions adding up to more than 1.
     pub fn draw(&self, rng: &mut Rng) -> Result<FrameSettings, String> {
+        self.draw_with_ctx(rng, &mut DrawCtx::default())
+    }
+
+    /// Draw the main settings and retain row choices for motion, faults and headers.
+    pub(crate) fn draw_with_ctx(
+        &self,
+        rng: &mut Rng,
+        ctx: &mut DrawCtx,
+    ) -> Result<FrameSettings, String> {
         let mut fs = FrameSettings::default();
-        let ctx = &mut DrawCtx::default();
         if let Some(p) = &self.processing {
             fs.pedestal_adu = p.pedestal_adu.draw(rng, ctx);
         }
@@ -976,6 +994,7 @@ impl Sequence {
             s.offset_arcsec
                 .validate("sequence.settling.offset_arcsec")?;
             s.time_s.validate("sequence.settling.time_s")?;
+            validate_groups([("sequence", &s.offset_arcsec), ("sequence", &s.time_s)])?;
         }
         Ok(())
     }
@@ -1112,6 +1131,9 @@ pub fn config_from_value(v: &Value, what: &str) -> Result<Config, String> {
         Some(s) => serde_json::from_value(s).map_err(|e| format!("scene: {e}"))?,
         None => Scene::default(),
     };
+    if let Some(r) = &scene.random_streaks {
+        r.validate()?;
+    }
     let seed = match obj.get("seed") {
         None => 0,
         Some(s) => s.as_u64().ok_or("seed: expected a non-negative integer")?,
@@ -1175,6 +1197,43 @@ pub fn config_from_value(v: &Value, what: &str) -> Result<Config, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn distributions_are_checked_before_rendering() {
+        let empty = json!({"empirical":[]});
+        for setting in [
+            json!({"pointing":{"roll_rate_deg_per_s":empty}}),
+            json!({"pointing":{"drift_turn_deg_per_s":empty}}),
+            json!({"pointing":{"header":{"error_arcsec":empty}}}),
+            json!({"flat":{"dust":{"density_per_mpix":1,"radius_px":empty,"depth":0.1}}}),
+        ] {
+            let err = config_from_value(&json!({"overrides": setting}), "test").unwrap_err();
+            assert!(err.contains("invalid value or distribution"), "{err}");
+        }
+        for key in ["count", "length_px", "mag"] {
+            let mut r = json!({"count":0,"length_px":9,"mag":10});
+            r[key] = empty.clone();
+            let err =
+                config_from_value(&json!({"scene":{"random_streaks":r}}), "test").unwrap_err();
+            assert!(
+                err.contains(&format!("scene.random_streaks.{key}")),
+                "{err}"
+            );
+        }
+        // A map and a frame may reuse a name without sharing a row.
+        let reused = json!({"overrides":{
+            "sky_e_per_s":{"empirical_linked":{"group":"r","values":[1,2]}},
+            "hot_pixels":{"density_per_mpix":1,"e_per_s_at_ref":
+                {"empirical_linked":{"group":"r","values":[3,4]}}}
+        }});
+        config_from_value(&reused, "test").unwrap();
+        let linked = json!({"empirical_linked":{"group":"r","values":[1,2]}});
+        let v = json!({"overrides":{"sky_e_per_s":linked,"pointing":{"roll_rate_deg_per_s":
+            {"empirical_linked":{"group":"r","values":[1]}}}}});
+        assert!(config_from_value(&v, "test")
+            .unwrap_err()
+            .contains("lists differ"));
+    }
 
     #[test]
     fn patches_replace_one_of_settings() {

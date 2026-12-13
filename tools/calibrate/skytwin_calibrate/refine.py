@@ -9,9 +9,13 @@ Two corrections:
   the real/simulated ratio of sharp events.
 """
 
+from __future__ import annotations
+
 import contextlib
 import os
 import random
+from os import PathLike
+from typing import Any
 
 import numpy as np
 
@@ -23,13 +27,13 @@ RANDOM_STARS = {"random_stars": {"count": 150, "max_flux_e": 3e6, "min_flux_e": 
 """Stars for simulated frames when no catalogue is given."""
 
 
-def scale_linked(block, factor):
+def scale_linked(block: Any, factor: Any) -> None:
     """Multiply the values of an `empirical_linked` block by `factor` in place (3 decimals)."""
     vals = block["empirical_linked"]["values"]
     block["empirical_linked"]["values"] = [round(v * factor, 3) for v in vals]
 
 
-def _state_vector(m):
+def _state_vector(m: Any) -> dict[str, Any]:
     """The scene's `observer.state_vector` from a frame's header values."""
     return {
         "state_vector": {
@@ -41,7 +45,17 @@ def _state_vector(m):
     }
 
 
-def iterate(profile_path, real_rows, km, skytwin, work, n_global=60, n_twins=200, stars=None, seed=1):
+def iterate(
+    profile_path: PathLike[str] | str,
+    real_rows: Any,
+    km: dict[str, Any],
+    skytwin: str | PathLike[str],
+    work: Any,
+    n_global: int = 60,
+    n_twins: int = 200,
+    stars: Any = None,
+    seed: int = 1,
+) -> Any:
     """One refinement pass over the profile at `profile_path`, rewritten in place; returns what changed.
 
     The pattern amplitude is scaled by the real/simulated ratio of median measured amplitudes over
@@ -54,13 +68,13 @@ def iterate(profile_path, real_rows, km, skytwin, work, n_global=60, n_twins=200
     os.makedirs(work, exist_ok=True)
     prof = read_json(profile_path)
     real = prof_mod.usable(real_rows)
-    report = {}
+    report: dict[str, Any] = {}
     pats = prof.get("noise", {}).get("patterns", [])
     if pats and "empirical_linked" in pats[0]["amplitude_adu"]:
         sim = []
         for s in range(n_global):
             f = os.path.join(work, f"g{s}.fits")
-            scene = {
+            scene: dict[str, Any] = {
                 "seed": seed * 1000 + s,
                 "instrument": os.path.abspath(profile_path),
                 "overrides": {"radiation": None, "hot_pixels": None},
@@ -129,7 +143,18 @@ def iterate(profile_path, real_rows, km, skytwin, work, n_global=60, n_twins=200
     return report
 
 
-def twins(profile_path, real_rows, km, skytwin, work, n=300, seed=7, stars=None, catalog=None, keep=10):
+def twins(
+    profile_path: PathLike[str] | str,
+    real_rows: Any,
+    km: dict[str, Any],
+    skytwin: str | PathLike[str],
+    work: Any,
+    n: int = 300,
+    seed: int = 7,
+    stars: Any = None,
+    catalog: Any = None,
+    keep: int = 10,
+) -> Any:
     """Simulated twins of up to `n` real frames, measured; for a realism report.
 
     Each twin takes only the real frame's time, spacecraft state, exposure and temperature; everything
@@ -162,7 +187,12 @@ def twins(profile_path, real_rows, km, skytwin, work, n=300, seed=7, stars=None,
             sc["time"] = {"start_utc": m["time_utc"]}
             sc["observer"] = _state_vector(m)
         f = os.path.join(work, f"tw{i}.fits")
-        scene = {"seed": seed * 100000 + i, "instrument": os.path.abspath(profile_path), "overrides": ov, "scene": sc}
+        scene: dict[str, Any] = {
+            "seed": seed * 100000 + i,
+            "instrument": os.path.abspath(profile_path),
+            "overrides": ov,
+            "scene": sc,
+        }
         run_skytwin(skytwin, scene, f)
         out.append(measure.frame(f, km))
         if i >= keep:
@@ -170,7 +200,7 @@ def twins(profile_path, real_rows, km, skytwin, work, n=300, seed=7, stars=None,
     return out
 
 
-def _remove_outputs(f):
+def _remove_outputs(f: Any) -> None:
     """Delete a simulated frame `f` and the truth, provenance and scene files beside it."""
     stem = f[:-5]
     for p in (f, stem + ".truth.json", stem + ".provenance.json", f + ".json"):

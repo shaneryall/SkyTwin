@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
@@ -14,13 +14,13 @@ keywords = ["astronomy", "simulation", "satellite", "space-surveillance", "fits"
 categories = ["science", "simulation"]
 
 [workspace.dependencies]
-skytwin-core = { path = "crates/skytwin-core", version = "=0.1.0" }
+skytwin-core = { path = "crates/skytwin-core", version = "=0.1.2" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # Pure-Rust maths: the same bits on every OS and CPU.
 # Star catalogues and sky types shared with the Fayde plate solver.
-fayde-catalog = "0.3.3"
-fayde-core = "0.3.3"
+fayde-catalog = "0.4.0"
+fayde-core = "0.4.0"
 # SGP4 (Vallado 2006) with libm maths, so TLE scenes stay bit-reproducible.
 sgp4 = { version = "2.4", default-features = false, features = ["alloc", "libm"] }
 libm = { version = "0.2", default-features = false }

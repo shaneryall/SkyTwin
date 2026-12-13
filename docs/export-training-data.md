@@ -23,8 +23,10 @@ Before you start, you need:
    skytwin-export examples/dirty-frame.json out/ --frames 20 --format yolo --format coco --tile 640 --overlap 64
    ```
 
-   Frame k is the scene's frame k with seed + k, so running the command again with a larger
-   `--frames` extends the same set.
+   To extend a set, keep the same `--start`, set `--frames` to the new total
+   and add `--overwrite`. Frame k still uses the base seed plus k. The exporter
+   replaces both splits, so some validation frames can move into training.
+   Use a new folder for a separate range.
 
 3. Point your trainer at the output. For Ultralytics, give it `out/data.yaml`; for COCO tools,
    `out/annotations/instances_train.json` and `instances_val.json`.

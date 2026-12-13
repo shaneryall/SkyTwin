@@ -49,18 +49,39 @@ background.](docs/images/profiles.png)
 
 ## Install
 
-The command needs Rust 1.85 or later. To install it from a checkout:
+Download the [release archive](https://github.com/shaneryall/SkyTwin/releases) for your
+operating system and processor. Check the archive before unpacking it. With the GitHub CLI,
+replace `ARCHIVE` with the downloaded file name.
 
 ```bash
-cargo install --path crates/skytwin-cli
+gh attestation verify ARCHIVE --repo shaneryall/SkyTwin
 ```
 
-The Python package, which also provides the `skytwin-export` command, and `skytwin-calibrate`
-need Python 3.10 or later. In a virtual environment, from the repository root:
+To check every file in a downloaded release, put all the files listed in
+`SHA256SUMS` and the checksum file itself in one
+directory. On Linux, run this command there.
+
+```bash
+sha256sum --check SHA256SUMS
+```
+
+The archive includes the command, examples and a CycloneDX software inventory.
+Run the command from the extracted folder with `./skytwin` (`.\skytwin.exe` on Windows).
+
+To build from a checkout, use Rust 1.85 or later.
+
+```bash
+cargo install --locked --path crates/skytwin-cli
+```
+
+To install the Python package and `skytwin-export` from source, keep Rust installed.
+Activate a Python 3.10 or later virtual environment and run this from the repository root.
 
 ```bash
 pip install ./crates/skytwin-py
 ```
+
+Install `skytwin-calibrate` separately in the same environment.
 
 ```bash
 pip install -e tools/calibrate
@@ -71,7 +92,19 @@ real skies.
 
 ## Quick start
 
-Render the example scene from the repository root:
+From the unpacked archive on macOS or Linux, render the example scene.
+
+```bash
+./skytwin examples/two-streaks.json out/two-streaks.fits
+```
+
+On Windows, use PowerShell.
+
+```powershell
+.\skytwin.exe examples/two-streaks.json out/two-streaks.fits
+```
+
+From a source checkout, use Cargo.
 
 ```bash
 cargo run --release -p skytwin-cli -- examples/two-streaks.json out/two-streaks.fits
@@ -102,8 +135,8 @@ which is black except for the streak.](docs/images/clean-dirty.png)
 
 ## Training sets
 
-The `--frames` option renders independent frames on all cores, and frame k uses the scene's seed
-plus k. To render 20 frames of `examples/dirty-frame.json` from the repository root:
+With `skytwin` on your PATH, `--frames` renders independent frames on all cores. Frame k uses the
+seed plus k. From the repository root, render 20 frames of `examples/dirty-frame.json`.
 
 ```bash
 skytwin examples/dirty-frame.json out/batch/f.fits --frames 20 --compact-truth
@@ -202,11 +235,6 @@ If you use Skytwin in published work, cite it as [CITATION.cff](CITATION.cff) gi
 [10.5281/zenodo.24544458](https://doi.org/10.5281/zenodo.24544458) covers every version; each
 release also has a DOI of its own on Zenodo.
 
-## Licence
-
-Skytwin uses the GNU General Public License, version 3 or later; see [LICENSE](LICENSE).
-Third-party data and code notices are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
-
 ## Author
 
 [Shane Ryall](https://shaneryall.com) is a Canadian AI
@@ -216,3 +244,8 @@ computing.
 
 - Website: https://shaneryall.com
 - GitHub: https://github.com/shaneryall
+
+## Licence
+
+Skytwin uses the GNU General Public License, version 3 or later; see [LICENSE](LICENSE).
+Third-party data and code notices are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

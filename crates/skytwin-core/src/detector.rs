@@ -707,10 +707,14 @@ impl ReadoutFaults {
     /// rows each, with a kind chosen by `kind_weights`, plus possibly a
     /// truncation band from a random row to the last.
     pub fn draw(&self, h: usize, rng: &mut Rng) -> Vec<Band> {
+        self.draw_with_ctx(h, rng, &mut DrawCtx::default())
+    }
+
+    /// Select bands using the linked rows of the current frame.
+    pub(crate) fn draw_with_ctx(&self, h: usize, rng: &mut Rng, ctx: &mut DrawCtx) -> Vec<Band> {
         if h == 0 || rng.uniform() >= self.probability {
             return vec![];
         }
-        let ctx = &mut DrawCtx::default();
         let n = libm::round(self.bands.draw(rng, ctx)).max(1.0) as usize;
         let total: f64 = self.kind_weights.iter().sum();
         let mut out = Vec::with_capacity(n + 1);
@@ -758,7 +762,27 @@ pub fn apply_bands(
     faults: &ReadoutFaults,
     rng: &mut Rng,
 ) {
-    let ctx = &mut DrawCtx::default();
+    apply_bands_with_ctx(
+        adu,
+        w,
+        bands,
+        ((lo, hi), integer),
+        faults,
+        rng,
+        &mut DrawCtx::default(),
+    );
+}
+
+/// Apply readout faults with the same linked rows as band selection.
+pub(crate) fn apply_bands_with_ctx(
+    adu: &mut [f64],
+    w: usize,
+    bands: &[Band],
+    ((lo, hi), integer): ((f64, f64), bool),
+    faults: &ReadoutFaults,
+    rng: &mut Rng,
+    ctx: &mut DrawCtx,
+) {
     for b in bands {
         let rms = faults
             .noise_rms_adu

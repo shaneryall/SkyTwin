@@ -21,10 +21,15 @@ time from radiation hits), gain and read noise by photon transfer, Earth
 glare, smooth and fixed background structure, and a circular field stop.
 """
 
+from __future__ import annotations
+
 import os
 import re
 from collections import Counter
+from collections.abc import Sequence
 from itertools import pairwise
+from os import PathLike
+from typing import Any
 
 import numpy as np
 from astropy.io import fits
@@ -39,13 +44,13 @@ from .psf import _fixed_pixels
 from .util import header_number, mad_sigma, percentiles, read_json, run_skytwin, spread, utc_timestamp, write_json
 
 
-def _mode(vals):
+def _mode(vals: Any) -> Any:
     """Most common non-None value (the first seen on a tie), or None."""
     vals = [v for v in vals if v is not None]
     return Counter(vals).most_common(1)[0][0] if vals else None
 
 
-def output_type(h):
+def output_type(h: Any) -> Any:
     """Skytwin's `processing.output` pixel type for a header's BITPIX and BZERO (u16 when unrecognised)."""
     bitpix, bzero = int(h.get("BITPIX", 16)), float(h.get("BZERO", 0))
     if bitpix == 16:
@@ -57,7 +62,7 @@ def output_type(h):
     return "f32" if bitpix == -64 else "u16"
 
 
-def pixel_scale_from_wcs(h):
+def pixel_scale_from_wcs(h: Any) -> Any:
     """Pixel scale (arcsec) from a celestial WCS in any of its forms (CD,
     PC with CDELT, or CDELT alone); None without one."""
     if not any(k in h for k in ("CD1_1", "CDELT1", "PC1_1")) or "CTYPE1" not in h:
@@ -70,7 +75,7 @@ def pixel_scale_from_wcs(h):
     return 3600 * np.sqrt(det) if det > 0 else None
 
 
-def camera_basics(headers, km):
+def camera_basics(headers: Sequence[Any], km: dict[str, Any]) -> tuple[Any, Any, Any]:
     """Camera block from headers through keyword map `km`, binning (x, y), and notes [(setting, value, source)].
 
     Gain, read noise, binning and pixel scale are the most common header values (the pixel scale from the
@@ -95,8 +100,8 @@ def camera_basics(headers, km):
     if s:
         cam["pixel_scale_arcsec"] = float(s)
         notes.append(("camera.pixel_scale_arcsec", s, src))
-    e = [header_number(h, km.get("exposure_s")) for h in headers]
-    e = [v for v in e if v]
+    exposures = [header_number(h, km.get("exposure_s")) for h in headers]
+    e = [v for v in exposures if v]
     if e:
         cam["exposure_s"] = float(np.median(e))
         notes.append(("camera.exposure_s", cam["exposure_s"], "median of the headers (overridden per twin)"))
@@ -118,7 +123,7 @@ def camera_basics(headers, km):
     return cam, (int(bx), int(by)), notes
 
 
-def edge_columns(files, max_frames=40):
+def edge_columns(files: Sequence[str], max_frames: int = 40) -> Any:
     """Leading columns that are not sky (overscan, masked or dead): their
     median over a stack sits far from the image's, or they almost never
     hold a bright pixel (no light reaches them)."""
@@ -137,7 +142,7 @@ def edge_columns(files, max_frames=40):
     return int(n)
 
 
-def saturation(files, max_frames=300):
+def saturation(files: Sequence[str], max_frames: int = 300) -> tuple[Any, Any]:
     """(level, frames): where flat-topped frame maxima cluster. A frame
     counts when at least 3 pixels lie within 0.5% of its maximum; the
     highest such maxima within 1% of each other form the cluster, and the
@@ -158,14 +163,14 @@ def saturation(files, max_frames=300):
     return float(np.median(cluster)), len(cluster)
 
 
-def _residual(d):
+def _residual(d: np.ndarray) -> tuple[np.ndarray, float]:
     """Frame `d` less its 5×5 median, and that residual's MAD σ."""
     r = d - ndimage.median_filter(d, size=5)
     sig = mad_sigma(r) + 1e-6
     return r, sig
 
 
-def exposure_group(exposures, min_frames=10, ratio=1.25):
+def exposure_group(exposures: Any, min_frames: int = 10, ratio: float = 1.25) -> tuple[Any, Any]:
     """Indices of the frames to measure hot pixels from, and a note (None when nothing is left out).
 
     A row keeps collecting dark charge while it waits to be read, and that charge does not scale with
@@ -175,7 +180,7 @@ def exposure_group(exposures, min_frames=10, ratio=1.25):
     where the wait matters least. Frames without an exposure are left out of the grouping.
     """
     timed = sorted((e, i) for i, e in enumerate(exposures) if e)
-    groups = []
+    groups: list[list[tuple[float, int]]] = []
     for e, i in timed:
         if groups and e <= ratio * groups[-1][-1][0]:
             groups[-1].append((e, i))
@@ -194,7 +199,14 @@ def exposure_group(exposures, min_frames=10, ratio=1.25):
     )
 
 
-def hot_pixels(files, metas, gain, x0=0, sat=None, max_frames=150):
+def hot_pixels(
+    files: Sequence[str],
+    metas: list[dict[str, Any]],
+    gain: float,
+    x0: int = 0,
+    sat: float | None = None,
+    max_frames: int = 150,
+) -> tuple[Any, Any]:
     """Hot pixels from the median, over many frames, of each pixel's excess
     over its neighbours: stars and radiation hits move or come and go, hot
     pixels stay. Returns ({hot_pixels, dark} or None, notes): density, rate
@@ -222,6 +234,7 @@ def hot_pixels(files, metas, gain, x0=0, sat=None, max_frames=150):
         if res is None:
             res = np.empty((len(pairs), *r.shape), np.float32)
         res[i] = r
+    assert res is not None
     stack = np.nanmedian(res, axis=0)
     stack[:, :x0] = 0
     body = stack[:, x0:]
@@ -252,7 +265,7 @@ def hot_pixels(files, metas, gain, x0=0, sat=None, max_frames=150):
         )
     vals = np.sort(per_pixel[per_pixel > 0])
     h, w = stack.shape
-    block = {
+    block: dict[str, Any] = {
         "density_per_mpix": round(len(vals) / ((w - x0) * h) * 1e6, 2),
         "e_per_s_at_ref": {"empirical": percentiles(vals, 3)},
     }
@@ -270,7 +283,9 @@ def hot_pixels(files, metas, gain, x0=0, sat=None, max_frames=150):
     return {"hot_pixels": block, "dark": dark}, notes
 
 
-def flat(files, gain, x0=0, sat=None, axis=None, max_frames=400):
+def flat(
+    files: Sequence[str], gain: float, x0: int = 0, sat: float | None = None, axis: Any = None, max_frames: int = 400
+) -> Any:
     """Response per pixel from how it follows the frame level. Returns
     (flat block or None, notes).
 
@@ -288,8 +303,8 @@ def flat(files, gain, x0=0, sat=None, axis=None, max_frames=400):
     PRNU variance; measured over the unmasked map, only where the 9 px
     window is well inside any field stop, so its edge does not pass for
     non-uniformity."""
-    acc = [None, None]
-    levels = []
+    acc: list[list[np.ndarray] | None] = [None, None]
+    level_samples = []
     for i, f in enumerate(files[:max_frames]):
         d = fits.getdata(f).astype(np.float64)[:, x0:]
         L = float(np.median(d))
@@ -297,18 +312,20 @@ def flat(files, gain, x0=0, sat=None, axis=None, max_frames=400):
         use = d < L + 5 * sig
         if sat is not None:
             use &= d < sat
-        levels.append(L)
+        level_samples.append(L)
         k = i % 2
         if acc[k] is None:
             acc[k] = [np.zeros_like(d) for _ in range(5)]
-        n, sx, sy, sxx, sxy = acc[k]
+        half = acc[k]
+        assert half is not None
+        n, sx, sy, sxx, sxy = half
         u = use.astype(np.float64)
         n += u
         sx += u * L
         sy += u * d
         sxx += u * L * L
         sxy += u * d * L
-    levels = np.array(levels)
+    levels = np.array(level_samples)
     span = np.percentile(levels, 90) - np.percentile(levels, 10) if len(levels) else 0
     if len(levels) < 20 or span < 30:
         return None, [
@@ -316,7 +333,7 @@ def flat(files, gain, x0=0, sat=None, axis=None, max_frames=400):
             "the response cannot be told from additive background"
         ]
 
-    def slope(a):
+    def slope(a: Any) -> Any:
         n, sx, sy, sxx, sxy = a
         den = n * sxx - sx * sx
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -371,7 +388,7 @@ def flat(files, gain, x0=0, sat=None, axis=None, max_frames=400):
     return (out or None), notes
 
 
-def elongation(d, sat=None, x0=0, n_max=30):
+def elongation(d: np.ndarray, sat: float | None = None, x0: int = 0, n_max: int = 30) -> Any:
     """Median elongation (major/minor axis, from second moments) of up to `n_max` of the brightest peaks over
     30σ and under 80% of saturation; None with fewer than 3."""
     med = np.median(d[:, x0:])
@@ -402,7 +419,14 @@ def elongation(d, sat=None, x0=0, n_max=30):
     return float(np.median(el)) if len(el) >= 3 else None
 
 
-def still_by_header(files, km, scale, max_headers=60000, want=300, max_trail_px=5.0):
+def still_by_header(
+    files: Sequence[str],
+    km: dict[str, Any],
+    scale: Any,
+    max_headers: int = 60000,
+    want: int = 300,
+    max_trail_px: float = 5.0,
+) -> Any:
     """Frames ranked by the trail their header tracking rate implies
     (`trail_rate_arcsec_per_s` × `exposure_s`), least first, up to `want`.
     Body rates in headers include jitter, so this only ranks candidates;
@@ -421,7 +445,9 @@ def still_by_header(files, km, scale, max_headers=60000, want=300, max_trail_px=
     return [f for _, f in sorted(ranked)[:want]]
 
 
-def point_frames(files, sat=None, x0=0, max_frames=300, limit=1.2):
+def point_frames(
+    files: Sequence[str], sat: float | None = None, x0: int = 0, max_frames: int = 300, limit: float = 1.2
+) -> Any:
     """Frames whose stars are round (stars not trailed)."""
     out = []
     for f in files[:max_frames]:
@@ -431,12 +457,14 @@ def point_frames(files, sat=None, x0=0, max_frames=300, limit=1.2):
     return out
 
 
-def metas(headers, km):
+def metas(headers: Sequence[Any], km: dict[str, Any]) -> Any:
     """`keywords.frame_meta` for each header."""
     return [keywords.frame_meta(h, km) for h in headers]
 
 
-def smear_sources(d, med, sig, sat=None, x0=0, min_flux=1e5, max_size=40):
+def smear_sources(
+    d: np.ndarray, med: Any, sig: Any, sat: float | None = None, x0: int = 0, min_flux: float = 1e5, max_size: int = 40
+) -> Any:
     """Bright, compact, unsaturated sources as boxes (x0, x1, y0, y1) grown by 3 px, with flux in ADU.
 
     Sources are 3×3-mean pixels over 10σ, at most `max_size` px across, 30 px clear of column `x0`,
@@ -468,7 +496,9 @@ def smear_sources(d, med, sig, sat=None, x0=0, min_flux=1e5, max_size=40):
     return out
 
 
-def smear_measure(files, exposures, sat=None, x0=0, max_frames=300):
+def smear_measure(
+    files: Sequence[str], exposures: Any, sat: float | None = None, x0: int = 0, max_frames: int = 300
+) -> tuple[Any, Any, Any]:
     """Median time per row that a source's light falls on the rows above
     and below it during read-out: the column excess per row, summed over
     the source's columns, over its flux rate. Returns (above, below, n) in
@@ -477,7 +507,8 @@ def smear_measure(files, exposures, sat=None, x0=0, max_frames=300):
     Column means are 3σ-clipped against stars; the background under the
     source columns comes from a parabola through reference columns 8-25 px
     either side, since vignetting and glare curve it across the columns."""
-    above, below = [], []
+    above: list[float] = []
+    below: list[float] = []
     for f, e in list(zip(files, exposures))[:max_frames]:
         if not e:
             continue
@@ -501,7 +532,7 @@ def smear_measure(files, exposures, sat=None, x0=0, max_frames=300):
     return float(np.median(above)), float(np.median(below)), min(len(above), len(below))
 
 
-def earth_probe(rows, skytwin, work, scale):
+def earth_probe(rows: list[dict[str, Any]], skytwin: str | PathLike[str], work: Any, scale: Any) -> Any:
     """Skytwin's own Earth geometry for each real frame: render a 16×16 twin
     with a constant stray-light table and read the truth (angle from the
     limb, whether the nearest limb point is sunlit, and the Earth's
@@ -554,7 +585,7 @@ def earth_probe(rows, skytwin, work, scale):
     return out
 
 
-def earth_glare(rows, gain, geom, roll_known, min_bin=8):
+def earth_glare(rows: list[dict[str, Any]], gain: float, geom: Any, roll_known: bool, min_bin: int = 8) -> Any:
     """Earth glare from real frames and their geometry (`earth_probe`):
     the background excess of frames with a sunlit limb against the angle
     from the limb (equal-count bins), the factor for a dark limb, and, if
@@ -587,7 +618,7 @@ def earth_glare(rows, gain, geom, roll_known, min_bin=8):
     exc = (lvl - base) * gain / ex
     noise = float(mad_sigma(exc[far]))
 
-    def table(mask):
+    def table(mask: np.ndarray) -> tuple[Any, Any]:
         idx = np.argsort(a[mask])
         aa, vv = a[mask][idx], exc[mask][idx]
         ang, val = [], []
@@ -609,7 +640,7 @@ def earth_glare(rows, gain, geom, roll_known, min_bin=8):
         )
     last = int(np.argmin(sig)) - 1 if not sig.all() else len(sig) - 1
     free = float(ang[last + 1]) if last + 1 < len(ang) else float(ang[last] + 1.0)
-    block = {
+    block: dict[str, Any] = {
         "body": "earth",
         "angle_deg": [round(float(x), 2) for x in ang[: last + 1]] + [round(free, 2)],
         "e_per_s": [round(float(max(v, 0.01)), 2) for v in val[: last + 1]] + [0.0],
@@ -626,7 +657,7 @@ def earth_glare(rows, gain, geom, roll_known, min_bin=8):
     if roll_known:
         rx0 = np.median([p[5] for p, f in zip(pts, far) if f])
         ry0 = np.median([p[6] for p, f in zip(pts, far) if f])
-        gr, tw = [], []
+        gradients, tw = [], []
         for p, e_, n_ in zip(pts, exc, near):
             if not n_ or p[2] is None or e_ * p[4] / gain < 20:
                 continue
@@ -635,9 +666,9 @@ def earth_glare(rows, gain, geom, roll_known, min_bin=8):
             mag = np.hypot(gx, gy)
             if mag <= 0:
                 continue
-            gr.append(np.expm1(mag / (2 * L)) if mag < 20 * L else np.nan)
+            gradients.append(np.expm1(mag / (2 * L)) if mag < 20 * L else np.nan)
             tw.append(np.degrees(np.arctan2(gy, gx) - np.arctan2(p[2][1], p[2][0])))
-        gr = np.array(gr, float)
+        gr = np.array(gradients, float)
         if np.isfinite(gr).sum() >= 5:
             block["gradient"] = round(float(np.nanmedian(gr)), 3)
             t = np.radians(tw)
@@ -651,16 +682,16 @@ def earth_glare(rows, gain, geom, roll_known, min_bin=8):
     return block, free, notes
 
 
-def _bspline_field(w, h, scale, rng):
+def _bspline_field(w: Any, h: Any, scale: Any, rng: Any) -> np.ndarray:
     """The same field as Skytwin's `noise.smooth_field` (zero mean, unit RMS): Gaussian nodes every `scale` px
     interpolated with a cubic B-spline."""
     gw, gh = int(w / scale) + 4, int(h / scale) + 4
     g = rng.normal(size=(gh, gw))
 
-    def n_nodes(n):
+    def n_nodes(n: int) -> int:
         return int(n / scale) + 4
 
-    def weights(n):
+    def weights(n: int) -> Any:
         p = np.arange(n) / scale
         i = np.floor(p).astype(int)
         t = p - i
@@ -671,12 +702,12 @@ def _bspline_field(w, h, scale, rng):
             M[np.arange(n), i + k] += wts[:, k]
         return M
 
-    f = weights(h) @ g[: n_nodes(h)] @ weights(w).T
+    f: np.ndarray = weights(h) @ g[: n_nodes(h)] @ weights(w).T
     f -= f.mean()
     return f / f.std()
 
 
-def field_scale_table(block, n_blocks=32, scales=None, seed=4, reps=4):
+def field_scale_table(block: Any, n_blocks: int = 32, scales: Any = None, seed: int = 4, reps: int = 4) -> Any:
     """For a unit-RMS field of each scale, measured as `measure.field` does
     (block means on an n×n grid, quadratic surface removed): covariance at
     lags 1 and 2. Returns [(scale, cov1, cov2)]."""
@@ -695,7 +726,7 @@ def field_scale_table(block, n_blocks=32, scales=None, seed=4, reps=4):
     return out
 
 
-def smooth_field(rows):
+def smooth_field(rows: list[dict[str, Any]]) -> tuple[Any, Any]:
     """`noise.smooth_field` from the masked structure of each frame. The
     lag-2 to lag-1 covariance ratio (median over frames) gives the scale;
     each frame's lag-1 covariance then gives its RMS, stored per frame as
@@ -722,14 +753,14 @@ def smooth_field(rows):
     rms = np.sqrt(np.clip(c1, 0, None) / k)
     for r, v in zip(have, rms):
         r["field_rms"] = float(v)
-    block = {"rms_adu": {"empirical": percentiles(rms, 3)}, "scale_px": round(scale, 1)}
+    block: dict[str, Any] = {"rms_adu": {"empirical": percentiles(rms, 3)}, "scale_px": round(scale, 1)}
     return block, [
         f"{np.median(rms):.2f} ADU RMS (p90 {np.percentile(rms, 90):.2f}), feature size {scale:.0f} px "
         f"(lag-2/lag-1 covariance {ratio:.2f}), with sources masked; {len(fl)} frames"
     ]
 
 
-def readout_faults(rows):
+def readout_faults(rows: list[dict[str, Any]]) -> tuple[Any, Any]:
     """The `readout_faults` block from the corrupted bands `measure` found:
     the fraction of frames with any, bands per corrupted frame, rows per
     band, the mix of kinds, and how often a dropped band runs to the last
@@ -740,7 +771,8 @@ def readout_faults(rows):
     hit = [r for r in ok if r["bands"]]
     if not hit:
         return None, [f"no corrupted rows in {len(ok)} frames"]
-    nb, rows_per, kinds, trunc = [], [], Counter(), 0
+    kinds: Counter[str] = Counter()
+    nb, rows_per, trunc = [], [], 0
     for r in hit:
         h = r["shape"][0]
         bands = r["bands"]
@@ -751,7 +783,7 @@ def readout_faults(rows):
         for first, last, k in bands:
             rows_per.append(last - first + 1)
             kinds[k] += 1
-    block = {
+    block: dict[str, Any] = {
         "probability": round(len(hit) / len(ok), 4),
         "bands": {"empirical": percentiles(nb)},
         "band_rows": {"empirical": percentiles(rows_per)} if rows_per else 1,
@@ -772,13 +804,14 @@ def readout_faults(rows):
     return block, notes
 
 
-def _noise_band_shape(hit, max_bands=300):
+def _noise_band_shape(hit: Any, max_bands: int = 300) -> Any:
     """How `noise` bands look: the share of their pixels at the frame's
     low clip, and the extra scatter of the rest about the rows beside them
     (each band's RMS of row-minus-neighbours, less a clean row's). The
     scatter is a MAD σ, not a variance: a star crossing the row is not
     read-out scatter. Returns (settings, notes) or None."""
-    low, extra = [], []
+    low: list[float] = []
+    extra: list[float] = []
     for r in hit:
         if len(extra) >= max_bands:
             break
@@ -808,7 +841,7 @@ def _noise_band_shape(hit, max_bands=300):
     ]
 
 
-def radiation_readout(rows, min_hits=300):
+def radiation_readout(rows: list[dict[str, Any]], min_hits: int = 300) -> tuple[Any, Any, Any]:
     """Read-out time from how hits split between the frame's halves.
 
     A row collects hits for the exposure t plus the time until it is read,
@@ -851,7 +884,7 @@ def radiation_readout(rows, min_hits=300):
     )
 
 
-def _bg_residual(d, size=7):
+def _bg_residual(d: np.ndarray, size: int = 7) -> np.ndarray:
     """The frame minus a local median, with sources and outliers zeroed,
     and each row's median removed (row offsets are a separate setting)."""
     r = d - ndimage.median_filter(d, size=size)
@@ -860,7 +893,7 @@ def _bg_residual(d, size=7):
     return r - np.median(r, axis=1, keepdims=True)
 
 
-def serial_lag(files, sat=None, x0=0, max_frames=80):
+def serial_lag(files: Sequence[str], sat: float | None = None, x0: int = 0, max_frames: int = 80) -> tuple[Any, Any]:
     """A single-pole low-pass along rows in the read-out chain (Skytwin's
     `noise.serial_lag`): background noise correlated along rows as aᵏ at
     lag k, but not down columns, and sources trailing to one side. The
@@ -910,19 +943,19 @@ def serial_lag(files, sat=None, x0=0, max_frames=80):
     ]
 
 
-def lag_variance_factor(a):
+def lag_variance_factor(a: Any) -> Any:
     """Variance of white noise after the single-pole filter, over before."""
     return (1.0 - a) / (1.0 + a)
 
 
-def _blocks(a, block):
+def _blocks(a: np.ndarray, block: int) -> np.ndarray:
     """The `block` × `block` tiles of 2-D array `a` (partial tiles at the edges left out), one per row."""
     ny, nx = a.shape[0] // block, a.shape[1] // block
     t = a[: ny * block, : nx * block].reshape(ny, block, nx, block).transpose(0, 2, 1, 3)
     return t.reshape(ny * nx, block * block)
 
 
-def clipped_variance(x, k=4.0, iterations=3):
+def clipped_variance(x: Any, k: float = 4.0, iterations: int = 3) -> Any:
     """Variance of each row of `x` after clipping at `k` σ about the mean, iterated from the MAD, and
     divided by the variance a Gaussian keeps inside ±k σ. Unlike the MAD, it is not stepped on integer
     data: a MAD of 9 or 10 ADU is a 10% step in σ, which biased photon-transfer gains by 15%."""
@@ -939,7 +972,17 @@ def clipped_variance(x, k=4.0, iterations=3):
     return (s[:, 0] ** 2) / kept
 
 
-def photon_transfer(files, times, x0=0, lag=0.0, max_pairs=400, max_dt_s=None, block=16, central=0.5, exposures=None):
+def photon_transfer(
+    files: Sequence[str],
+    times: Any,
+    x0: int = 0,
+    lag: float = 0.0,
+    max_pairs: int = 400,
+    max_dt_s: float | None = None,
+    block: int = 16,
+    central: float = 0.5,
+    exposures: Any = None,
+) -> tuple[Any, Any, Any]:
     """Gain and read noise from pairs of consecutive frames with the same
     exposure (when `exposures` are given): in blocks of each pair, the
     variance of the difference (halved) against the mean level, variance =
@@ -960,12 +1003,12 @@ def photon_transfer(files, times, x0=0, lag=0.0, max_pairs=400, max_dt_s=None, b
     if exposures is None:
         exposures = [None] * len(files)
     items = sorted(
-        [(utc_timestamp(s), f, e) for f, s, e in zip(files, times, exposures) if s and utc_timestamp(s) is not None]
+        [(stamp, f, e) for f, s, e in zip(files, times, exposures) if s and (stamp := utc_timestamp(s)) is not None]
     )
     if max_dt_s is None:
         gaps = [tb - ta for (ta, _, _), (tb, _, _) in pairwise(items) if tb > ta]
         max_dt_s = min(60.0, max(5.0, 1.5 * float(np.median(gaps)))) if gaps else 5.0
-    pts = []
+    pts: list[tuple[float, float]] = []
     pairs = 0
     fac = lag_variance_factor(lag)
     for (ta, a, ea), (tb, b, eb) in pairwise(items):
@@ -1019,7 +1062,7 @@ def photon_transfer(files, times, x0=0, lag=0.0, max_pairs=400, max_dt_s=None, b
     return float(gain), read, [note]
 
 
-def field_stop(b, x0=0, axis=None):
+def field_stop(b: Any, x0: int = 0, axis: Any = None) -> Any:
     """A circular field stop in a response map `b` (from `flat`): fits
     centre, radius, edge blur and leak beyond it, with a radial polynomial
     inside. Kept when the response beyond the edge is under half of
@@ -1049,7 +1092,7 @@ def field_stop(b, x0=0, axis=None):
     sel = ok & (r0 < R0 + 25)
     X, Y, B = xx[sel], yy[sel], bn[sel]
 
-    def model(p, X, Y):
+    def model(p: Any, X: np.ndarray, Y: np.ndarray) -> Any:
         cx, cy, R, s, out, a2 = p
         r = np.hypot(X - cx, Y - cy)
         t = out + (1 - out) * 0.5 * erfc((r - R) / (np.sqrt(2) * abs(s)))
@@ -1066,7 +1109,7 @@ def field_stop(b, x0=0, axis=None):
     frac_in = np.mean((np.hypot(xx - cx, yy - cy) < R)[ok])
     if out > 0.5 or frac_in < 0.3:
         return None, [f"edge fit not a field stop (leak {out:.2f}, {frac_in:.0%} of the frame inside)"]
-    blk = {
+    blk: dict[str, Any] = {
         "centre_px": [round(float(cx), 2), round(float(cy), 2)],
         "radius_px": round(float(R), 2),
         "edge_px": round(float(abs(s)), 2),
@@ -1078,7 +1121,7 @@ def field_stop(b, x0=0, axis=None):
     ]
 
 
-def unlag(d, a, toward="left"):
+def unlag(d: np.ndarray, a: Any, toward: str = "left") -> Any:
     """Undo Skytwin's `noise.serial_lag` exactly: in read order, in = (out −
     a · previous out) / (1 − a)."""
     d = np.asarray(d, dtype=np.float64)
@@ -1089,7 +1132,7 @@ def unlag(d, a, toward="left"):
     return u[:, ::-1] if toward == "left" else u
 
 
-def unlag_files(files, lag, work):
+def unlag_files(files: Sequence[str], lag: Any, work: Any) -> Any:
     """Copies of `files` (float32) with the serial lag undone, for PSF work."""
     os.makedirs(work, exist_ok=True)
     out = []
@@ -1102,7 +1145,7 @@ def unlag_files(files, lag, work):
     return out
 
 
-def stop_masks(shape, stop, x0=0):
+def stop_masks(shape: Any, stop: Any, x0: int = 0) -> tuple[Any, Any, Any]:
     """(inside, just-inside annulus, just-outside annulus) of a field stop,
     clear of its blurred edge."""
     h, w = shape
@@ -1115,7 +1158,7 @@ def stop_masks(shape, stop, x0=0):
     return inside, ring_in, ring_out
 
 
-def sky_split(rows, stop, x0=0):
+def sky_split(rows: list[dict[str, Any]], stop: Any, x0: int = 0) -> Any:
     """Splits each frame's level into light (through the stop) and an added
     level (dark residue, read-out offsets: not through it), from the
     medians of rings just inside and just outside the stop, where the
@@ -1146,7 +1189,7 @@ def sky_split(rows, stop, x0=0):
     ]
 
 
-def refield(rows, stop, x0=0):
+def refield(rows: list[dict[str, Any]], stop: Any, x0: int = 0) -> None:
     """Smooth-field statistics again, from inside the stop only (its edge
     is not background structure)."""
     for r in rows:
@@ -1157,7 +1200,9 @@ def refield(rows, stop, x0=0):
         r["field"] = measure.field(d, x0, r["median"], max(r["noise"], 1.0), valid=inside)
 
 
-def transient_sharp(rows, files_fixed, x0=0, max_dt_s=5.0, near_px=2):
+def transient_sharp(
+    rows: list[dict[str, Any]], files_fixed: Any, x0: int = 0, max_dt_s: float = 5.0, near_px: int = 2
+) -> Any:
     """Radiation hits only: sharp events that are neither fixed (hot
     pixels: high in the median over frames) nor present in a frame taken
     within `max_dt_s` (stars, which stay). Rewrites `sharp` and
@@ -1166,7 +1211,7 @@ def transient_sharp(rows, files_fixed, x0=0, max_dt_s=5.0, near_px=2):
     `near_px`."""
     fixed = _fixed_pixels(files_fixed)
 
-    def t(r):
+    def t(r: Any) -> Any:
         return utc_timestamp((r.get("meta") or {}).get("time_utc"))
 
     ok = sorted(
@@ -1200,7 +1245,7 @@ def transient_sharp(rows, files_fixed, x0=0, max_dt_s=5.0, near_px=2):
     ]
 
 
-def flat_model(flat, shape, axis=None):
+def flat_model(flat: Any, shape: Any, axis: Any = None) -> Any:
     """Smooth part of Skytwin's flat (vignetting × field stop), as a map of `shape`."""
     h, w = shape
     ax = axis or ((w - 1) / 2, (h - 1) / 2)
@@ -1219,7 +1264,9 @@ def flat_model(flat, shape, axis=None):
     return out
 
 
-def fixed_field(rows, flat, x0=0, block=8, iters=4, max_frames=3000):
+def fixed_field(
+    rows: list[dict[str, Any]], flat: Any, x0: int = 0, block: int = 8, iters: int = 4, max_frames: int = 3000
+) -> tuple[Any, Any]:
     """Additive structure that is the same in every frame (Skytwin's
     `noise.fixed_field`), fitted jointly with each frame's pedestal and
     light: block medians b_i = p_i + F + s_i · flat. F is the median over
@@ -1232,13 +1279,13 @@ def fixed_field(rows, flat, x0=0, block=8, iters=4, max_frames=3000):
     use = spread([r for r in rows if "error" not in r], max_frames)
     if len(use) < 20:
         return None, ["fewer than 20 frames"]
-    B = []
+    blocks = []
     for r in use:
         d = fits.getdata(r["file"]).astype(np.float64)[:, x0:]
         h, w = d.shape
         ny, nx = h // block, w // block
-        B.append(np.median(d[: ny * block, : nx * block].reshape(ny, block, nx, block), axis=(1, 3)))
-    B = np.array(B)
+        blocks.append(np.median(d[: ny * block, : nx * block].reshape(ny, block, nx, block), axis=(1, 3)))
+    B = np.array(blocks)
     fm = flat_model(flat, (h, w + x0))[:, x0:]
     fb = fm[: ny * block, : nx * block].reshape(ny, block, nx, block).mean(axis=(1, 3))
     n = len(use)
@@ -1266,7 +1313,7 @@ def fixed_field(rows, flat, x0=0, block=8, iters=4, max_frames=3000):
         r["add_adu"], r["sky_adu"] = float(p[i]), float(s[i])
         r["ramp_x"], r["ramp_y"] = float(c[1]), float(c[2])
     rms = float(np.std(F))
-    blk = {
+    blk: dict[str, Any] = {
         "origin_px": [float(x0 + block / 2 - 0.5), float(block / 2 - 0.5)],
         "spacing_px": float(block),
         "values": [[round(float(v), 3) for v in row] for row in F],

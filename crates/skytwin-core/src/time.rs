@@ -175,6 +175,20 @@ impl Utc {
         2000.0 + self.tt_days_since_j2000() / 365.25
     }
 
+    /// ISO 8601 for exposure times, retaining up to nine fractional digits.
+    /// Millisecond timestamps keep their usual three digits.
+    pub fn iso_precise(self) -> String {
+        let ns = libm::round(self.sec * 1e9) as u64;
+        if ns % 1_000_000 == 0 {
+            return self.to_string();
+        }
+        let (y, mo, d, h, mi, _) = self.civil();
+        let seconds = ns / 1_000_000_000 % 60;
+        let fraction = ns % 1_000_000_000;
+        let text = format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{seconds:02}.{fraction:09}");
+        text.trim_end_matches('0').to_owned()
+    }
+
     /// Calendar fields: year, month, day, hour, minute, second.
     pub fn civil(self) -> (i64, i64, i64, i64, i64, f64) {
         let (y, m, d) = civil_from_days(self.mjd_day - MJD_UNIX);
@@ -257,6 +271,17 @@ mod tests {
     fn tt_offset() {
         let t = Utc::parse("2000-01-01T11:58:55.816").unwrap();
         assert!(t.tt_days_since_j2000().abs() * DAY_S < 1e-6);
+    }
+
+    #[test]
+    fn precise_exposure_times_keep_seconds_and_fractions() {
+        for text in [
+            "2026-01-01T00:00:00.0013",
+            "2026-01-01T03:04:05.123456789",
+            "2026-01-01T23:59:59.9996",
+        ] {
+            assert_eq!(Utc::parse(text).unwrap().iso_precise(), text);
+        }
     }
 
     #[test]

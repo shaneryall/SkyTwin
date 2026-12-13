@@ -81,6 +81,16 @@ pub struct RandomStreaks {
 }
 
 impl RandomStreaks {
+    /// Validate each distribution before drawing a count or any streaks.
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        self.count.validate("scene.random_streaks.count")?;
+        self.length_px.validate("scene.random_streaks.length_px")?;
+        self.mag.validate("scene.random_streaks.mag")?;
+        crate::param::validate_groups(
+            [&self.count, &self.length_px, &self.mag].map(|p| ("streak", p)),
+        )
+    }
+
     /// Draws this frame's streaks for a `width` × `height` image.
     ///
     /// Each streak draws, in order, its start `x` and `y`, length,

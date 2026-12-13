@@ -107,8 +107,13 @@ jobs:
           merge-multiple: true
       - name: Every platform gave the same pixels
         run: |
-          cat *.txt
-          test "$(cat *.txt | tr -d '\r' | sort -u | wc -l)" -eq 3
+          reports=(./*.txt)
+          test "${#reports[@]}" -eq 5
+          test "$(wc -l < "${reports[0]}")" -eq 3
+          for report in "${reports[@]}"; do
+            diff --strip-trailing-cr "${reports[0]}" "$report"
+          done
+          cat "${reports[0]}"
 
   python:
     runs-on: ubuntu-latest
@@ -123,21 +128,39 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
-      - name: Tools
-        run: python -m pip install "maturin==1.16.0" "ruff==0.17.6" "pytest==9.2.0" "numpy==2.5.5"
-      - run: ruff check tools/calibrate crates/skytwin-py
-      - run: ruff format --check tools/calibrate crates/skytwin-py
-      - run: cargo build --release --locked -p skytwin-cli
-      - name: Calibration tests
-        run: |
-          python -m pip install -e 'tools/calibrate[test]'
-          PATH="$PWD/target/release:$PATH" python -m pytest tools/calibrate/tests
-      - name: Binding tests
+      - name: Test environment
         run: |
           python -m venv .venv
-          (cd crates/skytwin-py && VIRTUAL_ENV="$PWD/../../.venv" PATH="$PWD/../../.venv/bin:$PATH" maturin develop --release --locked)
-          .venv/bin/pip install "pytest==9.2.0" "numpy==2.5.5"
-          PATH="$PWD/target/release:$PATH" .venv/bin/python -m pytest crates/skytwin-py/tests
+          .venv/bin/python -m pip install --require-hashes -r scripts/ci/test.txt -r scripts/ci/torch.txt
+          .venv/bin/python -m pip install --no-build-isolation --no-deps -e tools/calibrate
+      - run: .venv/bin/ruff check tools/calibrate crates/skytwin-py scripts/release
+      - run: .venv/bin/ruff format --check tools/calibrate crates/skytwin-py scripts/release
+      - run: .venv/bin/mypy --strict
+      - run: python -m unittest discover -s scripts/release
+      - run: cargo build --release --locked -p skytwin-cli
+      - name: Calibration and binding tests
+        run: |
+          source .venv/bin/activate
+          export PATH="$PWD/target/release:$PATH"
+          python -m pytest tools/calibrate/tests
+          (cd crates/skytwin-py && maturin develop --release --locked --skip-install)
+          python -c "import torch"
+          PYTHONPATH="$PWD/crates/skytwin-py/python" python -m pytest crates/skytwin-py/tests
+
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check against the previous release tag
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+          cargo install --locked cargo-semver-checks@0.51.0
+          baseline=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^)
+          cargo semver-checks -p skytwin-core --baseline-rev "$baseline"
 
   deny:
     runs-on: ubuntu-latest
@@ -146,6 +169,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Licenses, advisories and sources of every dependency (deny.toml)
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check

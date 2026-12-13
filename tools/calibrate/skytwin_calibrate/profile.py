@@ -8,7 +8,11 @@ point. Settings that measurements recover only partly (pattern amplitude,
 the radiation map) are corrected by `refine`.
 """
 
+from __future__ import annotations
+
 import copy
+from os import PathLike
+from typing import Any
 
 import numpy as np
 
@@ -21,7 +25,7 @@ LON_EDGES = list(range(-180, 181, 40))
 GLARE_FLOOR_ADU = 1000.0
 
 
-def usable(rows, max_background=None):
+def usable(rows: list[dict[str, Any]], max_background: float | None = None) -> list[dict[str, Any]]:
     """Rows measured without error whose background median is under `max_background` ADU (default:
     `background_cap(rows)`)."""
     if max_background is None:
@@ -29,7 +33,7 @@ def usable(rows, max_background=None):
     return [r for r in rows if "error" not in r and r["median"] < max_background]
 
 
-def background_cap(rows):
+def background_cap(rows: list[dict[str, Any]]) -> float:
     """Background (ADU) above which a frame counts as flooded by glare and is left out of the per-frame
     statistics: 1000 ADU, or twice the median frame background when that is higher. Raw frames whose
     bias alone is near or above 1000 ADU (bias not subtracted) are then kept, while frames far above the
@@ -38,14 +42,14 @@ def background_cap(rows):
     return max(GLARE_FLOOR_ADU, 2.0 * float(np.median(med))) if med else GLARE_FLOOR_ADU
 
 
-def pct(v):
+def pct(v: Any) -> Any:
     """Percentile table (see `util.percentiles`, 4 decimals) of the finite, non-None values in `v`; None
     when there are none."""
     v = np.asarray([x for x in v if x is not None and np.isfinite(x)], float)
     return percentiles(v, 4) if len(v) else None
 
 
-def area_cm2(profile):
+def area_cm2(profile: Any) -> Any:
     """Detector area in cm² (unbinned chip: width × binning × pixel pitch, likewise for height)."""
     cam = profile.get("camera", {})
     det = profile.get("detector", {})
@@ -54,7 +58,7 @@ def area_cm2(profile):
     return cam.get("width", 1024) * bx * pitch * cam.get("height", 1024) * by * pitch
 
 
-def rate_spread(ratios, counts):
+def rate_spread(ratios: Any, counts: Any) -> tuple[Any, Any]:
     """Frame-to-frame spread of the radiation rate, as an empirical factor
     with median 1. Each measured ratio carries Poisson noise from its own
     count (variance about 1/count in the log), which the simulation adds
@@ -69,7 +73,7 @@ def rate_spread(ratios, counts):
     return {"empirical": pct(np.exp(k * lr))}, k
 
 
-def rate_map(rows, area):
+def rate_map(rows: list[dict[str, Any]], area: Any) -> tuple[Any, Any]:
     """Radiation rate (hits/cm²/s) per sub-satellite cell of `LAT_EDGES` × `LON_EDGES`, and the typical
     rate over all frames.
 
@@ -91,7 +95,7 @@ def rate_map(rows, area):
     return {"lat_edges_deg": LAT_EDGES, "lon_edges_deg": LON_EDGES, "rate_per_cm2_s": table}, _typical(rate, cnt)
 
 
-def _typical(rate, counts):
+def _typical(rate: Any, counts: Any) -> float:
     """A cell's rate: the median (unmoved by storms) when frames hold
     several hits each, else the mean (a median of a few Poisson counts is
     mostly 0 or 1)."""
@@ -100,11 +104,11 @@ def _typical(rate, counts):
     return float(np.mean(rate))
 
 
-def map_rate(table, lat, lon):
+def map_rate(table: Any, lat: Any, lon: Any) -> Any:
     """The map's rate at a sub-satellite point (as Skytwin's RateMap.rate): edge cells extend outwards, and a
     map spanning 360° of longitude wraps."""
 
-    def cell(edges, v):
+    def cell(edges: Any, v: Any) -> int:
         return int(np.clip(np.searchsorted(edges, v, side="right"), 1, len(edges) - 1)) - 1
 
     lo = table["lon_edges_deg"]
@@ -113,12 +117,12 @@ def map_rate(table, lat, lon):
     return table["rate_per_cm2_s"][cell(table["lat_edges_deg"], lat)][cell(lo, lon)]
 
 
-def _linked(v):
+def _linked(v: Any) -> dict[str, Any]:
     """Values tied to the real frame they came from (`empirical_linked`, group `real_frame`), 3 decimals."""
     return {"empirical_linked": {"group": "real_frame", "values": [round(float(x), 3) for x in v]}}
 
 
-def build(rows, base, max_background=None, amp_cal=1.0):
+def build(rows: list[dict[str, Any]], base: Any, max_background: float | None = None, amp_cal: float = 1.0) -> Any:
     """Profile blocks from per-frame statistics `rows`, on top of a copy of `base`.
 
     Only error-free frames of the camera's size with background under `max_background` ADU (default:
@@ -208,7 +212,13 @@ def build(rows, base, max_background=None, amp_cal=1.0):
     return prof
 
 
-def run(stats_path, base_path, out_path, max_background=None, amp_cal=1.0):
+def run(
+    stats_path: Any,
+    base_path: Any,
+    out_path: PathLike[str] | str,
+    max_background: float | None = None,
+    amp_cal: float = 1.0,
+) -> Any:
     """`build` from the statistics and base profile files; write the profile to `out_path` and return it."""
     prof = build(read_json(stats_path), read_json(base_path), max_background, amp_cal)
     write_json(prof, out_path, indent=1, allow_nan=False)

@@ -1,0 +1,36 @@
+[package]
+name = "skytwin-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+skytwin-core = { path = "../crates/skytwin-core" }
+
+[[bin]]
+name = "config"
+path = "fuzz_targets/config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "orbits"
+path = "fuzz_targets/orbits.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "catalogue"
+path = "fuzz_targets/catalogue.rs"
+test = false
+doc = false
+bench = false

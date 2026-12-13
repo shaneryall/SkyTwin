@@ -177,3 +177,24 @@ def test_slow_reader_gets_every_frame_in_order():
         if f.index < 3:
             time.sleep(0.2)
     assert seen == list(range(24))
+
+
+@pytest.mark.parametrize("random", [False, True])
+def test_tle_batch_uses_a_snapshot_and_screens_each_pointing(tmp_path, random):
+    scene = json.loads((ROOT / "examples/leo-stares-geo.json").read_text())
+    scene["scene"].pop("catalog")
+    scene["camera"].update(width=64, height=64, pixel_scale_arcsec=60)
+    tle = tmp_path / "targets.tle"
+    tle.write_bytes((ROOT / "examples/targets.tle").read_bytes())
+    scene["scene"]["target_file"]["path"] = str(tle)
+    if random:
+        scene["batch"] = {"frames": 3, "random_pointing": {}}
+    sim = skytwin.Simulator(scene)
+    expected = [sim.render(k) for k in range(3)]
+    if not random:
+        assert expected[0].truth["targets"]
+    tle.write_text("bad data")
+    for f in sim.stream(count=3, workers=2):
+        assert same(f, expected[f.index])
+    with pytest.raises(ValueError):
+        skytwin.Simulator(scene)

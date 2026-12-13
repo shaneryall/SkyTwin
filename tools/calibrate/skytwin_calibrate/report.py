@@ -1,6 +1,11 @@
 """Realism report: real and simulated statistics side by side."""
 
+from __future__ import annotations
+
+from collections.abc import Sequence
+from os import PathLike
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from scipy import stats
@@ -26,7 +31,7 @@ METRICS = [
 ]
 
 
-def value(r, key):
+def value(r: Any, key: str) -> Any:
     """Quantity `key` of a measurement row (dotted keys reach into nested dicts); None when absent.
 
     `sharp_per_s` is the sharp-event count over the exposure time.
@@ -40,18 +45,18 @@ def value(r, key):
     return v
 
 
-def column(rows, key):
+def column(rows: Sequence[Any], key: str) -> np.ndarray:
     """Finite values of `key` over the error-free rows, as a float array."""
     v = [value(r, key) for r in rows if "error" not in r]
     return np.array([x for x in v if x is not None and np.isfinite(x)], float)
 
 
-def _spread(v):
+def _spread(v: Any) -> str:
     """p5 / median / p95 of `v` to 3 significant figures."""
     return " / ".join(f"{x:.3g}" for x in np.percentile(v, [5, 50, 95]))
 
 
-def table(real, sim):
+def table(real: Any, sim: Any) -> Any:
     """Markdown table of every `METRICS` quantity with at least 5 values on each side: percentiles of both
     and their two-sample Kolmogorov-Smirnov distance."""
     lines = [
@@ -67,7 +72,7 @@ def table(real, sim):
     return "\n".join(lines)
 
 
-def run(real_path, sim_path, out_path, title="Realism report"):
+def run(real_path: Any, sim_path: Any, out_path: PathLike[str] | str, title: str = "Realism report") -> str:
     """Write the realism report for real and simulated statistics files to `out_path` and return its text.
 
     Only real frames of the simulated frame sizes are compared, so like is compared with like.

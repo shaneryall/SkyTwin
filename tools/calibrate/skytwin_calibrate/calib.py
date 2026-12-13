@@ -21,9 +21,14 @@ binning (flats are often taken at another binning). Frames more than 8 hours apa
   annuli over a range of radii and measured from each one's radial profile.
 """
 
+from __future__ import annotations
+
 import os
 import re
 from collections import Counter, defaultdict
+from collections.abc import Callable, Sequence
+from os import PathLike
+from typing import Any
 
 import numpy as np
 from astropy.io import fits
@@ -41,7 +46,7 @@ RADII_PX = (22, 26, 30, 34, 40, 48, 58, 70, 85, 100, 120, 140)
 """Outer radii of the annulus filters for dust shadows, image pixels."""
 
 
-def kind_of(path, h):
+def kind_of(path: PathLike[str] | str, h: Any) -> Any:
     """'bias', 'dark', 'flat', 'light' or None: the header's frame type, else the file name or the nearest
     folder that names one of the first three."""
     for k in TYPE_KEYS:
@@ -57,15 +62,16 @@ def kind_of(path, h):
     return None
 
 
-def sort_frames(files, km, shape, shape_of):
+def sort_frames(files: Sequence[str], km: dict[str, Any], shape: Any, shape_of: Any) -> tuple[Any, Any]:
     """Calibration frames by kind, {'bias': [...], 'dark': [...], 'flat': [...]}, and notes.
 
     Each frame is a dict of `path`, `exposure_s` (0 when absent), `t` (POSIX seconds or None),
     `temperature_c` and `night` (frames more than `NIGHT_GAP_S` apart start a new night; frames without a
     time are night 0), sorted by time. Only frames with `shape_of(header) == shape` are kept.
     """
-    out = {"bias": [], "dark": [], "flat": []}
-    other, light, unknown = Counter(), 0, 0
+    out: dict[str, list[dict[str, Any]]] = {"bias": [], "dark": [], "flat": []}
+    other: Counter[str] = Counter()
+    light = unknown = 0
     recs = []
     for f in files:
         try:
@@ -111,29 +117,29 @@ def sort_frames(files, km, shape, shape_of):
     return out, [note]
 
 
-def _load(path, x0=0):
+def _load(path: PathLike[str] | str, x0: int = 0) -> np.ndarray:
     """Frame at `path` as float32, without its first `x0` columns."""
-    return fits.getdata(path).astype(np.float32)[:, x0:]
+    return np.asarray(fits.getdata(path).astype(np.float32)[:, x0:])
 
 
-def _centre(a, central=0.5):
+def _centre(a: np.ndarray, central: float = 0.5) -> np.ndarray:
     """The central `central` fraction of each axis of `a`."""
     h, w = a.shape
     cy, cx = int(h * (1 - central) / 2), int(w * (1 - central) / 2)
     return a[cy : h - cy, cx : w - cx]
 
 
-def _var(a):
+def _var(a: Any) -> Any:
     """Clipped variance of all of `a` (stars, hits and hot pixels left out)."""
     return float(clipped_variance(np.asarray(a, np.float64).reshape(1, -1))[0])
 
 
-def _master(recs, x0=0, n=15):
+def _master(recs: Sequence[Any], x0: int = 0, n: int = 15) -> Any:
     """Median of up to `n` of the frames `recs`."""
     return np.median(np.stack([_load(r["path"], x0) for r in spread(recs, n)]), axis=0)
 
 
-def _by(recs, key):
+def _by(recs: Sequence[Any], key: Callable[[Any], Any]) -> dict[Any, list[Any]]:
     """`recs` grouped by `key(rec)`, in first-seen order."""
     out = defaultdict(list)
     for r in recs:
@@ -141,7 +147,7 @@ def _by(recs, key):
     return out
 
 
-def bias_for(masters, night):
+def bias_for(masters: Any, night: Any) -> Any:
     """The master bias of `night`, else the median of all nights' masters, else None."""
     if night in masters:
         return masters[night]
@@ -152,7 +158,7 @@ def bias_for(masters, night):
     return masters["all"]
 
 
-def read_noise(bias, x0=0, max_pairs=20):
+def read_noise(bias: Any, x0: int = 0, max_pairs: int = 20) -> tuple[Any, Any, Any]:
     """(read noise ADU or None, {night: master bias}, notes) from consecutive pairs of bias frames, at most
     `max_pairs` a night: half the clipped variance of their difference over the central half."""
     v, masters, levels = [], {}, []
@@ -172,7 +178,15 @@ def read_noise(bias, x0=0, max_pairs=20):
     return rn, masters, [f"read noise {rn:.2f} ADU from {len(v)} pairs of bias frames; bias level {lv} ADU"]
 
 
-def flat_gain(flats, masters, read_adu=None, sat=None, top=65535, x0=0, max_pairs=60):
+def flat_gain(
+    flats: Any,
+    masters: Any,
+    read_adu: float | None = None,
+    sat: float | None = None,
+    top: int = 65535,
+    x0: int = 0,
+    max_pairs: int = 60,
+) -> tuple[Any, Any]:
     """(gain e/ADU or None, notes) by photon transfer from pairs of flats.
 
     Consecutive flats of one night with the same exposure pair up (each flat in one pair at most). With a
@@ -183,7 +197,8 @@ def flat_gain(flats, masters, read_adu=None, sat=None, top=65535, x0=0, max_pair
     the full well and the converter bend the curve.
     """
     limit = 0.6 * (sat or top)
-    pts, exps = [], set()
+    pts: list[tuple[float, float]] = []
+    exps = set()
     i = 0
     while i + 1 < len(flats) and len(pts) < max_pairs:
         a, b = flats[i], flats[i + 1]
@@ -226,7 +241,7 @@ def flat_gain(flats, masters, read_adu=None, sat=None, top=65535, x0=0, max_pair
     ]
 
 
-def dark_current(darks, masters, gain, x0=0, min_frames=3):
+def dark_current(darks: Any, masters: Any, gain: float, x0: int = 0, min_frames: int = 3) -> tuple[Any, Any, Any, Any]:
     """(rate map e/s or None, dark e/s, temperature °C or None, notes).
 
     Per night, a master dark (median) of each exposure with at least `min_frames` frames; the rate is the
@@ -280,7 +295,7 @@ def dark_current(darks, masters, gain, x0=0, min_frames=3):
     )
 
 
-def hot_from_darks(rate, dark, threshold=None):
+def hot_from_darks(rate: Any, dark: Any, threshold: float | None = None) -> tuple[Any, Any]:
     """Skytwin's `hot_pixels` block (density per Mpix of the image, rates e/s above the dark current) from
     a dark-rate map, and the threshold used: pixels above `threshold` e/s over `dark`, and never under 6
     times the map's MAD σ, where the masters' noise would pass for hot pixels."""
@@ -296,7 +311,9 @@ def hot_from_darks(rate, dark, threshold=None):
     }, thr
 
 
-def cosmic_rays(darks, area_cm2, x0=0, k=8.0, min_frames=3, max_frames=25):
+def cosmic_rays(
+    darks: Any, area_cm2: float, x0: int = 0, k: float = 8.0, min_frames: int = 3, max_frames: int = 25
+) -> tuple[Any, Any]:
     """Radiation from darks: ({rate_per_cm2_s, readout_s, first_row, measured_readout} or None, notes).
 
     Hits are counted in each dark of a night-and-exposure group of at least `min_frames` (up to
@@ -326,23 +343,24 @@ def cosmic_rays(darks, area_cm2, x0=0, k=8.0, min_frames=3, max_frames=25):
             count += ndimage.binary_dilation(m, structure=np.ones((3, 3)))
     if len(peaks) < 5:
         return None, [f"only {len(peaks)} darks in groups of {min_frames}+ of one night and exposure"]
+    assert count is not None
     h = count.shape[0]
-    T, N, up, lo, rec = [], [], 0, 0, 0
+    times, counts, up, lo, rec = [], [], 0, 0, 0
     for t, pos in peaks:
         again = count[pos[:, 0], pos[:, 1]] >= 2
         keep = pos[~again]
-        T.append(t)
-        N.append(len(keep))
+        times.append(t)
+        counts.append(len(keep))
         rec += int(again.sum())
         up += int((keep[:, 0] >= h / 2).sum())
         lo += int((keep[:, 0] < h / 2).sum())
-    T, N = np.array(T, float), np.array(N, float)
+    T, N = np.array(times, float), np.array(counts, float)
     exps = sorted(set(T))
     note = (
         f"{int(N.sum())} hits in {len(N)} darks of {', '.join(f'{e:g}' for e in exps)} s "
         f"({rec} more at pixels that fire in two or more darks left out as flickering pixels)"
     )
-    out = {"measured_readout": len(exps) >= 2}
+    out: dict[str, Any] = {"measured_readout": len(exps) >= 2}
     if len(exps) < 2:
         a = float(np.median(N / T))
         out["rate_per_cm2_s"] = round(a / area_cm2, 4)
@@ -366,7 +384,9 @@ def cosmic_rays(darks, area_cm2, x0=0, k=8.0, min_frames=3, max_frames=25):
     return out, [note]
 
 
-def master_flat(flats, masters, sat=None, top=65535, x0=0, n=40):
+def master_flat(
+    flats: Any, masters: Any, sat: float | None = None, top: int = 65535, x0: int = 0, n: int = 40
+) -> tuple[Any, Any]:
     """(normalised master flat or None, frames used): the median of up to `n` bias-subtracted flats, each
     divided by its median, keeping those whose median is 8% to 70% of `sat` (or of `top`)."""
     lo, hi = 0.08 * (sat or top), 0.7 * (sat or top)
@@ -384,12 +404,12 @@ def master_flat(flats, masters, sat=None, top=65535, x0=0, n=40):
     return np.median(np.stack(use), axis=0), len(use)
 
 
-def _poly_terms(u, v, degree=4):
+def _poly_terms(u: Any, v: Any, degree: int = 4) -> Any:
     """Columns uⁱ vʲ for i + j ≤ `degree`."""
     return np.stack([u**i * v**j for i in range(degree + 1) for j in range(degree + 1 - i)], axis=-1)
 
 
-def _background(F, block=32, size=5):
+def _background(F: np.ndarray, block: int = 32, size: int = 5) -> np.ndarray:
     """The large-scale level of `F`, everywhere: a 2-D polynomial of degree 4 fitted to the medians of
     `block` × `block` tiles (tiles 3σ off the fit, where shadows pull them down, are clipped), times the
     tiles' remaining structure median-filtered over `size` × `size` tiles and interpolated back. A median
@@ -412,10 +432,10 @@ def _background(F, block=32, size=5):
     yy, xx = np.meshgrid((np.arange(H) + 0.5) / block - 0.5, (np.arange(W) + 0.5) / block - 0.5, indexing="ij")
     rest = ndimage.map_coordinates(rest, [yy, xx], order=1, mode="nearest")
     v, u = np.meshgrid(np.arange(H) * sy - 1, np.arange(W) * sx - 1, indexing="ij")
-    return (_poly_terms(u, v) @ c) * rest
+    return np.asarray((_poly_terms(u, v) @ c) * rest)
 
 
-def _ring(sm, x, y, R):
+def _ring(sm: Any, x: Any, y: Any, R: Any) -> Any:
     """(outer radius, hole fraction, depth) of a shadow at (`x`, `y`) from its radial profile in 2 px bins of
     the smoothed residual `sm`: the depth is the level outside less the profile's minimum, the radii are
     where the profile, followed out and in from its minimum, crosses half depth. None when the depth is
@@ -449,7 +469,9 @@ def _ring(sm, x, y, R):
     return r_out, float(edges[i]) / r_out, depth
 
 
-def dust(F, binning=(1, 1), margin=60, min_depth=0.0007, snr=5.0):
+def dust(
+    F: np.ndarray, binning: Any = (1, 1), margin: int = 60, min_depth: float = 0.0007, snr: float = 5.0
+) -> tuple[Any, Any]:
     """Skytwin's `flat.dust` block (chip pixels) from a normalised master flat `F`, or None, and notes.
 
     The flat over its large-scale level (`_background`) leaves the shadows. For each radius R in
@@ -477,7 +499,7 @@ def dust(F, binning=(1, 1), margin=60, min_depth=0.0007, snr=5.0):
             if R + margin < x < W - R - margin and R + margin < y < H - R - margin:
                 cands.append((float(depth[y, x]), int(x), int(y), R))
     cands.sort(reverse=True)
-    kept = []
+    kept: list[tuple[float, float, float, float]] = []
     for d, x, y, R in cands:
         if all(np.hypot(x - kx, y - ky) > 0.8 * (R + kR) for _, kx, ky, kR in kept):
             kept.append((d, x, y, R))

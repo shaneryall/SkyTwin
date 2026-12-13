@@ -9,3 +9,7 @@ __pycache__/
 /site/
 /.cache/
 build/
+
+/fuzz/artifacts/
+/fuzz/corpus/
+*.cdx.json

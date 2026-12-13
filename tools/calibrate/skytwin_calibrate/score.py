@@ -1,4 +1,4 @@
-"""Score a detector's source list against an Skytwin truth file.
+"""Score a detector's source list against a Skytwin truth file.
 
 Matches detections to true stars (nearest first, within a radius), then
 reports completeness by magnitude, false detections, centroid errors in
@@ -6,8 +6,13 @@ pixels, and centroid errors in units of each star's Cramér–Rao bound
 (1.0 means the detector reaches the best possible precision).
 """
 
+from __future__ import annotations
+
 import csv
+from collections.abc import Sequence
 from itertools import pairwise
+from os import PathLike
+from typing import Any
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -29,7 +34,7 @@ FLUX_COLUMNS = ("flux", "flux_auto", "segment_flux")
 """Flux columns a source list may use, first match wins."""
 
 
-def _pick(names, path):
+def _pick(names: Sequence[str], path: str) -> tuple[str, str, int | None]:
     """The x and y column names in `names` and the origin they imply; ValueError if none match."""
     lower = {n.lower(): n for n in names}
     for x, y, origin in COLUMNS:
@@ -39,13 +44,13 @@ def _pick(names, path):
     raise ValueError(f"{path}: no position columns; expected one of {accepted} (any case), found {list(names)}")
 
 
-def _flux_name(names):
+def _flux_name(names: Sequence[str]) -> str | None:
     """The flux column in `names`, or None."""
     lower = {n.lower(): n for n in names}
     return next((lower[f] for f in FLUX_COLUMNS if f in lower), None)
 
 
-def load_sources(path, origin=None):
+def load_sources(path: PathLike[str] | str, origin: float | None = None) -> tuple[np.ndarray, np.ndarray | None]:
     """Detections as an (n, 2) array of 0-based pixel positions, plus flux if present (else None).
 
     Reads a FITS table (the first table extension), a JSON list of objects, or a CSV with a header.
@@ -83,7 +88,7 @@ def load_sources(path, origin=None):
         with open(p, newline="") as fh:
             reader = csv.DictReader(fh)
             rows = list(reader)
-            names = reader.fieldnames or []
+            names = list(reader.fieldnames or [])
         if not rows:
             return np.zeros((0, 2)), None
         cx, cy, implied = _pick(names, p)
@@ -95,7 +100,7 @@ def load_sources(path, origin=None):
     return xy - o, flux
 
 
-def match(truth_xy, det_xy, radius):
+def match(truth_xy: np.ndarray, det_xy: np.ndarray, radius: float) -> list[tuple[int, int]]:
     """Greedy nearest-pair matching; returns (truth index, detection index) pairs."""
     if len(truth_xy) == 0 or len(det_xy) == 0:
         return []
@@ -114,13 +119,26 @@ def match(truth_xy, det_xy, radius):
     return pairs
 
 
-def _along(x0, y0, x1, y1):
-    """Points every 2 px or closer along a segment, both ends included."""
-    n = max(int(np.hypot(x1 - x0, y1 - y0) / 2), 1)
-    return [[x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n] for i in range(n + 1)]
+def _on_path(points: np.ndarray, path: Sequence[Sequence[float]], radius: float) -> np.ndarray:
+    """Detections within radius of any polyline segment, including stationary sources."""
+    hit = np.zeros(len(points), dtype=bool)
+    if not path:
+        return hit
+    vertices = np.asarray(path, dtype=float)
+    if len(vertices) == 1:
+        return np.asarray(np.hypot(*(points - vertices[0]).T) <= radius)
+    for a, b in pairwise(vertices):
+        delta = b - a
+        offset = points - a
+        length2 = delta @ delta
+        if length2:
+            u = np.clip((offset @ delta) / length2, 0, 1)
+            offset -= u[:, None] * delta
+        hit |= np.hypot(*offset.T) <= radius
+    return hit
 
 
-def _lit_sections(t):
+def _lit_sections(t: dict[str, Any]) -> list[tuple[list[float], list[float]]]:
     """The halves of target `t`'s track (start to mid, mid to end) during which it gave light.
 
     A half counts when its light curve has a positive rate at any sample within it; without a light
@@ -139,8 +157,10 @@ def _lit_sections(t):
     return out
 
 
-def score(truth, det_xy, radius=2.0, mag_bins=None):
-    """Score detections `det_xy` (0-based px) against an Skytwin truth dict, matching within `radius` px.
+def score(
+    truth: dict[str, Any], det_xy: np.ndarray, radius: float = 2.0, mag_bins: Sequence[float] | None = None
+) -> dict[str, Any]:
+    """Score detections `det_xy` (0-based px) against a Skytwin truth dict, matching within `radius` px.
 
     Only stars on the image count. Completeness is by magnitude bin (`mag_bins` edges, default whole
     magnitudes from floor(brightest) to floor(faintest) + 1, so a star at an integer magnitude such as
@@ -178,22 +198,30 @@ def score(truth, det_xy, radius=2.0, mag_bins=None):
         np.hypot(*(det_xy[j] - txy[i])) / np.hypot(*stars[i]["crlb_px"]) for i, j in pairs if stars[i].get("crlb_px")
     ]
     lit_targets = [t for t in truth.get("targets", []) if t.get("on_image", True) and t.get("flux_e", 1.0) > 0]
-    known = [[t["mid"]["xy"][0], t["mid"]["xy"][1]] for t in lit_targets if t["mid"].get("xy")]
+    known = []
     inst = truth.get("instrument", {})
     known += [[p["x"], p["y"]] for p in inst.get("hot_pixels", []) + inst.get("flickering_pixels", [])]
     rad = inst.get("radiation") or {}
     known += [[0.5 * (k["start"][0] + k["end"][0]), 0.5 * (k["start"][1] + k["end"][1])] for k in rad.get("hits", [])]
-    for k in truth.get("streaks", []):
-        known += _along(*k["start"], *k["end"])
-    for t in lit_targets:
-        for a, b in _lit_sections(t):
-            known += _along(*a, *b)
     matched = {j for _, j in pairs}
     rest = [j for j in range(len(det_xy)) if j not in matched]
     explained = 0
-    if rest and known:
-        kt = cKDTree(np.array(known, float))
-        explained = sum(1 for j in rest if kt.query(det_xy[j])[0] <= radius)
+    if rest:
+        points = np.asarray(det_xy)[rest]
+        hits = np.zeros(len(points), dtype=bool)
+        if known:
+            hits |= cKDTree(np.array(known, float)).query(points)[0] <= radius
+        for k in truth.get("streaks", []):
+            path = (k.get("label") or {}).get("path")
+            hits |= _on_path(points, [k["start"], k["end"]] if path is None else path, radius)
+        for t in lit_targets:
+            path = (t.get("label") or {}).get("path")
+            if path is not None:
+                hits |= _on_path(points, path, radius)
+            else:
+                for segment in _lit_sections(t):
+                    hits |= _on_path(points, segment, radius)
+        explained = int(hits.sum())
     return {
         "stars_in_frame": len(stars),
         "detections": len(det_xy),
@@ -216,7 +244,7 @@ def score(truth, det_xy, radius=2.0, mag_bins=None):
     }
 
 
-def markdown(res, title="Detection score"):
+def markdown(res: dict[str, Any], title: str = "Detection score") -> str:
     """The `score` result as a Markdown summary."""
     c = res["centroid_error_px"]
     e = res["error_over_crlb"]

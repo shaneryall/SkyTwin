@@ -33,12 +33,16 @@ says it is unbinned; `learn` divides it by the binning for
 roll = offset_deg + sign * value.
 """
 
+from __future__ import annotations
+
 import math
+from os import PathLike
+from typing import Any
 
 from .util import header_number, read_json
 
 
-def kasten_young(alt_deg):
+def kasten_young(alt_deg: float) -> Any:
     """Airmass at altitude `alt_deg` (Kasten and Young 1989)."""
     z = 90.0 - alt_deg
     return 1.0 / (math.cos(math.radians(z)) + 0.50572 * (96.07995 - z) ** -1.6364)
@@ -56,19 +60,19 @@ SCALARS = [
 ]
 
 
-def load(path):
+def load(path: PathLike[str] | str) -> Any:
     """The keyword map at `path`, or an empty map when `path` is empty."""
     return read_json(path) if path else {}
 
 
-def frame_meta(h, km):
+def frame_meta(h: Any, km: dict[str, Any]) -> dict[str, Any]:
     """Values from header `h` through keyword map `km`, None where absent.
 
     Temperatures are °C (converted from `temperature_k` when only that is mapped); the state frame defaults
     to GCRS. `pointing` holds RA, Dec and roll in degrees, with roll None while the map's roll convention
     is unverified.
     """
-    out = {name: header_number(h, km[name]) if name in km else None for name in SCALARS}
+    out: dict[str, Any] = {name: header_number(h, km[name]) if name in km else None for name in SCALARS}
     if out["temperature_c"] is None and "temperature_k" in km:
         k = header_number(h, km["temperature_k"])
         out["temperature_c"] = k - 273.15 if k is not None else None

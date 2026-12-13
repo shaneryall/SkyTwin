@@ -13,8 +13,12 @@ sub-satellite point, Earth-limb angle, binning) become templates, and the
 rest are left out.
 """
 
+from __future__ import annotations
+
 import re
 from collections import Counter
+from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 
@@ -27,17 +31,17 @@ STRUCTURAL = re.compile(
 )
 
 
-def _sexa(v):
+def _sexa(v: Any) -> bool:
     """True for a sexagesimal string such as '00:49:39.0' or '00 49 39.0'."""
     return isinstance(v, str) and re.fullmatch(r"\s*[+-]?\d{1,3}[: ]\d{1,2}[: ]\d{1,2}(\.\d*)?\s*", v) is not None
 
 
-def _cards(headers, min_present=0.5):
+def _cards(headers: Sequence[Any], min_present: float = 0.5) -> dict[str, tuple[list[Any], str]]:
     """Map keyword -> (values, comment) for keywords in at least `min_present` of the sample headers.
 
     Values come only from the headers that have the keyword; the comment from the first that does.
     """
-    out = {}
+    out: dict[str, tuple[list[Any], str]] = {}
     for h in headers:
         for k in h:
             if not k or STRUCTURAL.match(k):
@@ -120,7 +124,7 @@ SCALARS = {
 optional word that marks the preferred card among several (e.g. actual over requested exposure)."""
 
 
-def _score_scalar(k, vals, com, spec):
+def _score_scalar(k: Any, vals: Any, com: Any, spec: Any) -> Any:
     """Score of card `k` for a `SCALARS` entry: 0 unless 90% of its values parse and pass the check.
 
     Name match +3, all comment patterns +2 plus one per pattern, preference word +1.
@@ -143,12 +147,12 @@ def _score_scalar(k, vals, com, spec):
 TIME_NAMES = r"^(DATE-OBS|DATE_OBS|DATEOBS|OBS-DATE|TIME-OBS|A_EXP_S|UTCSTART|DATE-BEG|T_START)$"
 
 
-def _iso(v):
+def _iso(v: Any) -> Any:
     """True for an ISO 8601 date-time string."""
     return isinstance(v, str) and re.fullmatch(r"\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d*)?Z?\s*", v) is not None
 
 
-def _score_time(k, vals, com):
+def _score_time(k: Any, vals: Any, com: Any) -> Any:
     """Score of card `k` as the exposure start time: all values ISO 8601; comments naming an end or a
     request count against it."""
     if not all(_iso(v) for v in vals):
@@ -162,14 +166,14 @@ def _score_time(k, vals, com):
     return s
 
 
-def _vectors(cards):
+def _vectors(cards: Any) -> Any:
     """Families of three cards that hold a position (km) or velocity (km/s).
 
     Names differ only in a trailing 1/2/3 or X/Y/Z, comments say what they are, and the vector's median
     magnitude is plausible for an Earth orbit. Each candidate is a dict with its `kind`, `keys`, reference
     `frame` (gcrs, itrs, teme or None) and `when` in the exposure it was taken (start, mid, end, unknown).
     """
-    groups = {}
+    groups: dict[str, dict[str, str]] = {}
     for k in cards:
         m = re.match(r"^(.*?)[_-]?([123XYZ])$", k)
         if m:
@@ -215,9 +219,9 @@ def _vectors(cards):
     return out
 
 
-def _pointing(cards):
+def _pointing(cards: Any) -> dict[str, tuple[float, str, bool]]:
     """Best RA and Dec cards as {axis: (score, keyword, sexagesimal)}: 'actual' beats 'commanded'."""
-    best = {}
+    best: dict[str, tuple[float, str, bool]] = {}
     for k, (vals, com) in cards.items():
         c = com.lower()
         for axis, names, words in (
@@ -239,7 +243,7 @@ def _pointing(cards):
     return best
 
 
-def _roll(cards):
+def _roll(cards: Any) -> Any:
     """The card most likely to hold the roll or position angle, or None; rates and commanded values lose."""
     best = (0, None)
     for k, (vals, com) in cards.items():
@@ -253,7 +257,7 @@ def _roll(cards):
     return best[1]
 
 
-def infer(headers):
+def infer(headers: Sequence[Any]) -> tuple[Any, Any]:
     """A keyword map for sample `headers`, and findings [(entry, keyword, why)].
 
     The state vector is a position and velocity pair in one frame, preferring cards taken at the exposure
@@ -261,7 +265,8 @@ def infer(headers):
     solve fixes its offset and sign.
     """
     cards = _cards(headers)
-    km, notes = {}, []
+    km: dict[str, Any] = {}
+    notes = []
     for name, spec in SCALARS.items():
         scored = sorted(((_score_scalar(k, v, c, spec), k) for k, (v, c) in cards.items()), reverse=True)
         if scored and scored[0][0] >= 3:
@@ -312,7 +317,7 @@ TEMPLATES = {
 }
 
 
-def style(headers, km):
+def style(headers: Sequence[Any], km: dict[str, Any]) -> Any:
     """The profile's `header` block, imitating the real headers.
 
     Cards with a `TEMPLATES` entry become templates (kept as strings where the instrument writes numbers as

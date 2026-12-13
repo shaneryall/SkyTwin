@@ -137,3 +137,20 @@ def test_a_target_giving_no_light_explains_no_detection():
     half = target(True, 500.0, [0, 0, 1])
     assert false_count(half, [42.0, 50.0]) == 1
     assert false_count(half, [58.0, 50.0]) == 0
+
+
+def test_score_follows_the_lit_curve_instead_of_the_chord():
+    """A small radius must work between samples, even on a bent trail."""
+    from skytwin_calibrate import score
+
+    path = [[10, 40], [40, 10], [70, 40]]
+    source = {"start": path[0], "end": path[-1], "label": {"path": path}}
+    truth = {"camera": {"width": 80, "height": 80}, "stars": [], "streaks": [source]}
+    detections = np.array([[12.5, 37.5], [40, 10], [40, 40]])
+    for kind in ("streaks", "targets"):
+        if kind == "targets":
+            truth["streaks"] = []
+            truth["targets"] = [{"label": source["label"], "on_image": True, "flux_e": 500}]
+        res = score.score(truth, detections, radius=0.1)
+        assert res["false_detections"] == 1
+        assert res["detections_on_defects_or_targets"] == 2

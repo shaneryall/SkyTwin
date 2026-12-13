@@ -32,11 +32,16 @@ Blocks it cannot learn yet are listed in the report as defaults or left
 out, so nothing pretends to be measured.
 """
 
+from __future__ import annotations
+
 import glob
 import json
 import os
 import shutil
 from collections import Counter, defaultdict
+from collections.abc import Sequence
+from os import PathLike
+from typing import Any
 
 import numpy as np
 from astropy.io import fits
@@ -57,7 +62,7 @@ NOT_YET = {
 }
 
 
-def find_files(inputs):
+def find_files(inputs: Sequence[str]) -> list[str]:
     """FITS files from `inputs`: directories (searched recursively), glob patterns, `.txt` lists of paths,
     or paths; sorted, without duplicates."""
     out = []
@@ -78,28 +83,29 @@ def find_files(inputs):
 class Log:
     """What `learn` found, as (setting, status, detail) rows, echoed to stdout when verbose."""
 
-    def __init__(self, verbose=True):
-        self.rows, self.verbose = [], verbose
+    def __init__(self, verbose: bool = True) -> None:
+        self.rows: list[tuple[str, str, str]] = []
+        self.verbose = verbose
 
-    def step(self, msg):
+    def step(self, msg: str) -> None:
         """Print a progress line when verbose."""
         if self.verbose:
             print(msg, flush=True)
 
-    def block(self, name, status, detail):
+    def block(self, name: str, status: str, detail: str) -> None:
         """Record a finding for the report."""
         self.rows.append((name, status, detail))
         self.step(f"  {name}: {status} - {detail}")
 
 
-def chip_density(per_image_mpix, bx, by):
+def chip_density(per_image_mpix: float, bx: int, by: int) -> float:
     """A density measured per million pixels of a `bx` × `by` binned image, per million chip pixels:
     Skytwin places hot pixels, flickering pixels and dust on the unbinned chip, `bx` × `by` of them to
     each image pixel."""
     return round(per_image_mpix / (bx * by), 2)
 
 
-def _psf_comps(base, cam):
+def _psf_comps(base: Any, cam: dict[str, Any]) -> list[tuple[float, float]] | None:
     """The learned PSF as [(fraction, fwhm_px)], core first; None without a fitted PSF."""
     if "psf" not in base:
         return None
@@ -109,7 +115,7 @@ def _psf_comps(base, cam):
     ]
 
 
-def check_catalogues(ucac4, catalog):
+def check_catalogues(ucac4: Any, catalog: Any) -> None:
     """Refuse a `--ucac4` that is not a UCAC4 directory (one holding `u4b/`) or a `--catalog` that does
     not exist, before any work: a missing catalogue would otherwise only show as frames without matches."""
     if ucac4 and not os.path.isdir(os.path.join(ucac4, "u4b")):
@@ -121,26 +127,26 @@ def check_catalogues(ucac4, catalog):
 
 
 def learn(
-    inputs,
-    out_path,
-    km=None,
-    skytwin=None,
-    ucac4=None,
-    max_frames=1500,
-    iterations=2,
-    twins=200,
-    work=None,
-    verbose=True,
-    fayde=None,
-    catalog=None,
-    catalog_name=None,
-    catalog_source=None,
-    sensor=None,
-    calibration=None,
-    pixel_pitch_um=None,
-    extinction=None,
-    ephemeris=None,
-):
+    inputs: Sequence[str],
+    out_path: PathLike[str] | str,
+    km: dict[str, Any] | None = None,
+    skytwin: str | PathLike[str] | None = None,
+    ucac4: Any = None,
+    max_frames: int = 1500,
+    iterations: int = 2,
+    twins: int = 200,
+    work: Any = None,
+    verbose: bool = True,
+    fayde: Any = None,
+    catalog: Any = None,
+    catalog_name: Any = None,
+    catalog_source: Any = None,
+    sensor: Any = None,
+    calibration: Any = None,
+    pixel_pitch_um: Any = None,
+    extinction: float | None = None,
+    ephemeris: Any = None,
+) -> Any:
     """Learn a profile from the frames in `inputs` and write it to `out_path`, with `.learn.md` and
     `.keywords.json` beside it. Returns (profile, report rows).
 
@@ -194,9 +200,9 @@ def learn(
     for f in sample:
         try:
             heads.append((f, fits.getheader(f)))
-        except Exception as e:
+        except Exception as err:
             unreadable += 1
-            first_error = first_error or f"{f}: {e}"
+            first_error = first_error or f"{f}: {err}"
     if not heads:
         raise ValueError(f"none of the {len(sample)} files has a readable FITS header (first error: {first_error})")
     if unreadable:
@@ -208,7 +214,7 @@ def learn(
         if "exposure_s" not in km:
             log.block("keyword exposure_s", "missing", "rates per second assume 1 s exposures")
 
-    def shape_of(h):
+    def shape_of(h: Any) -> tuple[int, int, int, int]:
         bx = header_number(h, km.get("binning_x")) or 1
         by = header_number(h, km.get("binning_y")) or 1
         return (int(h.get("NAXIS1", 0)), int(h.get("NAXIS2", 0)), int(bx), int(by))
@@ -478,10 +484,11 @@ def learn(
                 f"{fit['core_fwhm_px']:.2f} px, wings "
                 + ", ".join(f"{wg['fraction']:.3f} at {wg['fwhm_px']:.1f} px" for wg in fit["wings"]),
             )
-        except ValueError as e:
-            log.block("psf", "default", f"{e}; camera.fwhm_px stays {cam.get('fwhm_px', 2.5)}")
+        except ValueError as err:
+            log.block("psf", "default", f"{err}; camera.fwhm_px stays {cam.get('fwhm_px', 2.5)}")
     else:
-        tfit, tnotes = None, []
+        tfit = None
+        tnotes: list[str] = []
         if trailed:
             log.step("PSF across the trails")
             tfit, n_st, n_fr, tnotes = trails.psf_from_trails(list(trailed), trailed, x0, sat)
@@ -712,15 +719,15 @@ def learn(
             log.block("radiation (darks)", "off", "; ".join(crnotes))
     if trailed and not cr:
         exp_of = {f: m.get("exposure_s") for f, m in zip(mfiles, metas)}
-        groups = defaultdict(list)
+        by_exposure: defaultdict[float, list[str]] = defaultdict(list)
         for f in trailed:
             if exp_of.get(f):
-                groups[round(exp_of[f], 3)].append(f)
-        long = [e for e, g in groups.items() if len(g) >= 5]
+                by_exposure[round(exp_of[f], 3)].append(f)
+        long = [e for e, g in by_exposure.items() if len(g) >= 5]
         if long:
             e = max(long)
             log.step("radiation outside the trails")
-            cr, crnotes = trails.radiation(sorted(groups[e]), trailed, e, prof_mod.area_cm2(prof), x0, sat)
+            cr, crnotes = trails.radiation(sorted(by_exposure[e]), trailed, e, prof_mod.area_cm2(prof), x0, sat)
             if "pixel_pitch_um" not in cam:
                 crnotes.append("pixel pitch unknown: 13 um assumed for the chip area (give --pixel-pitch-um)")
             if cr:
@@ -795,14 +802,15 @@ def learn(
     if skytwin and sf:
         real_rows = [r for r in stat_rows if "error" not in r and r.get("field")]
 
-        def exc(rs):
+        def exc(rs: Any) -> Any:
             return np.sqrt(max(np.median([r["field"]["cov1"] for r in rs]), 1e-9))
 
-        rates = [r["meta"].get("trail_rate_arcsec_per_s") for r in real_rows]
-        rates = [v for v in rates if v]
-        drift = float(np.median(rates)) if len(rates) > len(real_rows) / 2 else None
+        trail_rates = [r["meta"].get("trail_rate_arcsec_per_s") for r in real_rows]
+        speeds = [v for v in trail_rates if v]
+        drift = float(np.median(speeds)) if len(speeds) > len(real_rows) / 2 else None
         sky = sum((r["meta"].get("pointing") or {}).get("roll_deg") is not None for r in real_rows)
         real_sky = bool(cat_src) and sky > len(real_rows) / 2
+        cat: dict[str, Any] | None
         for i in range(2):
             fw = os.path.join(work, f"field{i}")
             if real_sky:
@@ -853,28 +861,36 @@ def learn(
     return read_json(out_path), log.rows
 
 
-def _mag_limit(prof, rows, floor_sigma=0.5, cap=17.0):
+def _mag_limit(prof: Any, rows: list[dict[str, Any]], floor_sigma: float = 0.5, cap: float = 17.0) -> float:
     """Faintest catalogue magnitude worth drawing: a star whose whole flux
     is `floor_sigma` of one pixel's noise. Fainter ones change nothing a
     measure sees, and on wide fields there are millions of them."""
     cam = prof.get("camera", {})
     zp, g, t = cam.get("zeropoint_mag"), cam.get("gain_e_per_adu", 1.0), cam.get("exposure_s", 1.0)
-    nz = [r.get("noise_dx") or r.get("noise") for r in rows if "error" not in r]
-    nz = [v for v in nz if v]
+    noise = [r.get("noise_dx") or r.get("noise") for r in rows if "error" not in r]
+    nz = [v for v in noise if v]
     if zp is None or not nz or not t:
         return cap
     noise_e = float(np.median(nz)) * g
     return float(min(cap, round(zp - 2.5 * np.log10(floor_sigma * noise_e / t), 1)))
 
 
-def _sim_smear(profile_path, skytwin, work, sat, x0, cam, n=30):
+def _sim_smear(
+    profile_path: PathLike[str] | str,
+    skytwin: str | PathLike[str],
+    work: Any,
+    sat: Any,
+    x0: int,
+    cam: dict[str, Any],
+    n: int = 30,
+) -> tuple[Any, Any]:
     """Smear (above, below; s/row) measured on `n` frames simulated with the profile, bright stars only, no
     radiation or hot pixels."""
     os.makedirs(work, exist_ok=True)
     files = []
     for s in range(n):
         f = os.path.join(work, f"s{s}.fits")
-        scene = {
+        scene: dict[str, Any] = {
             "seed": 9000 + s,
             "instrument": os.path.abspath(profile_path),
             "overrides": {"radiation": None, "hot_pixels": None},
@@ -886,7 +902,14 @@ def _sim_smear(profile_path, skytwin, work, sat, x0, cam, n=30):
     return a, b
 
 
-def _sim_frames(profile_path, skytwin, work, km, n=30, drift=None):
+def _sim_frames(
+    profile_path: PathLike[str] | str,
+    skytwin: str | PathLike[str],
+    work: Any,
+    km: dict[str, Any],
+    n: int = 30,
+    drift: Any = None,
+) -> Any:
     """Statistics of `n` frames simulated with the profile without radiation, measured as the real frames
     were (inside a field stop if the profile has one); only rows with a `field` measurement. With `drift`
     (arcsec/s) the stars trail, as in frames taken tracking a satellite."""
@@ -894,7 +917,7 @@ def _sim_frames(profile_path, skytwin, work, km, n=30, drift=None):
     out = []
     for s in range(n):
         f = os.path.join(work, f"f{s}.fits")
-        scene = {
+        scene: dict[str, Any] = {
             "seed": 7000 + s,
             "instrument": os.path.abspath(profile_path),
             "overrides": {"radiation": None, **({"pointing": {"drift_arcsec_per_s": drift}} if drift else {})},
@@ -908,7 +931,7 @@ def _sim_frames(profile_path, skytwin, work, km, n=30, drift=None):
     return [r for r in out if r.get("field")]
 
 
-def _same_shape(f, w, h):
+def _same_shape(f: Any, w: int, h: int) -> bool:
     """True when FITS file `f` is `w` × `h` px (False when unreadable)."""
     try:
         hd = fits.getheader(f)
@@ -917,7 +940,7 @@ def _same_shape(f, w, h):
     return int(hd.get("NAXIS1", 0)) == w and int(hd.get("NAXIS2", 0)) == h
 
 
-def _name(heads):
+def _name(heads: Sequence[Any]) -> str:
     """Profile name from the most common INSTRUME, TELESCOP or DETECTOR header value."""
     for k in ("INSTRUME", "TELESCOP", "DETECTOR"):
         v = [str(h.get(k)) for h in heads if h.get(k)]
@@ -926,7 +949,7 @@ def _name(heads):
     return "learned"
 
 
-def _markdown(rows, out_path, rep_md):
+def _markdown(rows: list[tuple[str, str, str]], out_path: PathLike[str] | str, rep_md: str | None) -> str:
     """The `.learn.md` report: one table row per finding, then the realism report if there is one."""
     lines = [
         f"# What `learn` measured for {os.path.basename(out_path)}",

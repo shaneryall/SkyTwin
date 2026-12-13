@@ -8,8 +8,8 @@ authors:
     given-names: Shane
     orcid: "https://orcid.org/0009-0004-7275-2989"
     website: "https://shaneryall.com/"
-version: 0.1.0
-date-released: 2026-11-25
+version: 0.1.2
+date-released: 2026-12-13
 doi: 10.5281/zenodo.24544458
 repository-code: "https://github.com/shaneryall/SkyTwin"
 license: GPL-3.0-or-later

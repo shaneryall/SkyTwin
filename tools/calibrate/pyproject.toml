@@ -1,6 +1,6 @@
 [project]
 name = "skytwin-calibrate"
-version = "0.1.0"
+version = "0.1.2"
 description = "Measure a real image archive, build a Skytwin instrument profile from it, and report how closely simulated frames match"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -15,6 +15,11 @@
 //! - offsets, patterns and the ADC (gain, rounding, clipping);
 //! - read-out faults on the delivered values.
 //!
+//! Centroid and incident-flux bounds use the noise variance referred to
+//! the input. The flat response multiplies each source derivative, so the
+//! Fisher weight is response² divided by the detected variance. A blind
+//! pixel contributes no information.
+//!
 //! Every random component draws from its own stream, `seed` XOR a fixed
 //! constant, so turning one effect on does not move the draws of another.
 //! Shot and read noise go further: each pixel has its own stream keyed by
@@ -34,6 +39,7 @@ use crate::geometry::{timing, Geometry, Timing};
 use crate::label::{capture, label, lit_path, thin, Footprint, Noise, SourceLabel};
 use crate::motion::MotionPath;
 use crate::orbit::{Orbit, Site, State};
+use crate::param::DrawCtx;
 use crate::path::{draw, trace_with, PathPoint};
 use crate::profile::{FrameSettings, Profile};
 use crate::psf::Psf;
@@ -136,9 +142,9 @@ pub struct TimeTruth {
 impl From<Timing> for TimeTruth {
     fn from(t: Timing) -> Self {
         Self {
-            start_utc: t.start.to_string(),
-            mid_utc: t.mid.to_string(),
-            end_utc: t.end.to_string(),
+            start_utc: t.start.iso_precise(),
+            mid_utc: t.mid.iso_precise(),
+            end_utc: t.end.iso_precise(),
             mjd_start: t.start.mjd(),
             epoch_jyear: t.mid.julian_year_tt(),
         }
@@ -262,6 +268,7 @@ fn reported_pointing(
     seed: u64,
     motion: Option<&MotionPath>,
     bias_arcsec: Option<[f64; 2]>,
+    ctx: &mut DrawCtx,
 ) -> Pointing {
     let biased = |p: Pointing| match bias_arcsec {
         Some([e, n]) => Pointing {
@@ -275,7 +282,6 @@ fn reported_pointing(
         return biased(g.pointing);
     };
     let mut rng = Rng::new(seed ^ REPORT_STREAM);
-    let ctx = &mut crate::param::DrawCtx::default();
     let [rx, ry] = hp.reference_px.unwrap_or(g.camera_wcs.crpix0);
     let exp = profile.camera.exposure_s;
     let s = match hp.epoch {
@@ -328,14 +334,18 @@ fn reported_pointing(
 /// The tangent point moves by the drawn offset toward a random azimuth
 /// (east of north), the sky axes turn by the drawn roll with a random sign,
 /// and the scale changes by the drawn scale error.
-fn wrong_header_wcs(profile: &Profile, wcs: Option<&TanWcs>, seed: u64) -> Option<TanWcs> {
+fn wrong_header_wcs(
+    profile: &Profile,
+    wcs: Option<&TanWcs>,
+    seed: u64,
+    ctx: &mut DrawCtx,
+) -> Option<TanWcs> {
     let f = profile.header.as_ref()?.wrong_wcs.as_ref()?;
     let wcs = wcs?;
     let mut rng = Rng::new(seed ^ HEADER_FAULT_STREAM);
     if rng.uniform() >= f.probability {
         return None;
     }
-    let ctx = &mut crate::param::DrawCtx::default();
     let off = f.offset_arcmin.draw(&mut rng, ctx).max(0.0) / 60.0;
     let az = rng.range(0.0, 2.0 * core::f64::consts::PI);
     let rot = f.roll_deg.draw(&mut rng, ctx) * if rng.uniform() < 0.5 { -1.0 } else { 1.0 };
@@ -366,17 +376,19 @@ fn wrong_header_wcs(profile: &Profile, wcs: Option<&TanWcs>, seed: u64) -> Optio
     })
 }
 
-/// The target called `name` in the scene's TLE file, unscreened: `None` when
-/// the scene names no file or the file has no such target.
-fn tle_file_target(scene: &Scene, name: &str) -> Result<Option<Target>, SimError> {
+/// Read the unscreened TLE targets once for a batch or sequence.
+/// Returns an empty list for a scene without a target file.
+///
+/// # Errors
+///
+/// Returns [`SimError::Orbit`] if the file cannot be read or parsed.
+pub fn load_tle_targets(scene: &Scene) -> Result<Vec<Target>, SimError> {
     let Some(file) = &scene.target_file else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let text = std::fs::read_to_string(&file.path)
         .map_err(|e| SimError::Orbit(format!("{}: {e}", file.path.display())))?;
-    Ok(parse_tle_file(&text, &file.brightness)?
-        .into_iter()
-        .find(|t| t.name == name))
+    parse_tle_file(&text, &file.brightness)
 }
 
 /// Whether the named target is sunlit (any part of the Sun's disc) and not
@@ -390,18 +402,34 @@ fn tle_file_target(scene: &Scene, name: &str) -> Result<Option<Target>, SimError
 /// file is needed and cannot be read, and any error from propagating the
 /// observer or the target.
 pub fn target_visible(scene: &Scene, camera: &Camera, name: &str) -> Result<bool, SimError> {
+    let file = if scene.targets.iter().any(|t| t.name == name) {
+        Vec::new()
+    } else {
+        load_tle_targets(scene)?
+    };
+    target_visible_with(scene, camera, name, &file)
+}
+
+/// As [`target_visible`], using the unscreened records from [`load_tle_targets`].
+///
+/// # Errors
+///
+/// Fails for a missing target, invalid time, or orbit propagation error.
+pub fn target_visible_with(
+    scene: &Scene,
+    camera: &Camera,
+    name: &str,
+    file: &[Target],
+) -> Result<bool, SimError> {
     let tm = timing(scene.time.as_ref(), camera)?
         .ok_or(SimError::BadTime("only_visible needs scene.time"))?;
     let obs = scene.observer.clone().unwrap_or_default().state(tm.mid)?;
-    let from_file;
-    let tgt = if let Some(t) = scene.targets.iter().find(|t| t.name == name) {
-        t
-    } else {
-        from_file = tle_file_target(scene, name)?;
-        from_file
-            .as_ref()
-            .ok_or_else(|| SimError::UnknownTarget(name.to_string()))?
-    };
+    let tgt = scene
+        .targets
+        .iter()
+        .chain(file)
+        .find(|t| t.name == name)
+        .ok_or_else(|| SimError::UnknownTarget(name.to_string()))?;
     let atm = match &scene.observer {
         Some(Orbit::Site(site)) => Some(Atmosphere::for_site(site, tm.mid)),
         _ => None,
@@ -896,7 +924,7 @@ fn sample(
         .timing
         .ok_or(SimError::BadTime("scene.targets need scene.time"))?;
     Ok(TargetSample {
-        time_utc: t.start.add_seconds(s).to_string(),
+        time_utc: t.start.add_seconds(s).iso_precise(),
         xy: xy.map(|p| [p.0, p.1]),
         ra_deg: ra,
         dec_deg: dec,
@@ -981,8 +1009,13 @@ fn draw_target(
         segments: pts.len() - 1,
         photons: flux_e / camera.quantum_efficiency.max(1e-12),
         light_curve: {
-            let step = pts.len().div_ceil(200).max(1);
-            pts.iter().step_by(step).map(|p| [p.s, p.rate]).collect()
+            let last = pts.len() - 1;
+            let step = last.div_ceil(199).max(1);
+            (0..last)
+                .step_by(step)
+                .chain([last])
+                .map(|i| [pts[i].s, pts[i].rate])
+                .collect()
         },
         label: None,
     };
@@ -1024,13 +1057,24 @@ fn drawn(
 /// parsed, [`SimError::NoPointing`] if the scene has no pointing, and any
 /// error from building the scene geometry.
 pub fn add_tle_file_targets(scene: &mut Scene, camera: &Camera) -> Result<usize, SimError> {
-    let Some(file) = scene.target_file.as_ref() else {
+    let all = load_tle_targets(scene)?;
+    add_tle_targets(scene, camera, &all)
+}
+
+/// Screen the records from [`load_tle_targets`] for this frame and clear
+/// its target file as in [`add_tle_file_targets`].
+///
+/// # Errors
+///
+/// Fails if a scene with a target file lacks a pointing or has invalid geometry.
+pub fn add_tle_targets(
+    scene: &mut Scene,
+    camera: &Camera,
+    all: &[Target],
+) -> Result<usize, SimError> {
+    if scene.target_file.is_none() {
         return Ok(0);
-    };
-    let text = std::fs::read_to_string(&file.path)
-        .map_err(|e| SimError::Orbit(format!("{}: {e}", file.path.display())))?;
-    let all = parse_tle_file(&text, &file.brightness)?;
-    scene.target_file = None;
+    }
     let g = Geometry::new(
         scene.pointing.as_ref(),
         scene.time.as_ref(),
@@ -1039,6 +1083,7 @@ pub fn add_tle_file_targets(scene: &mut Scene, camera: &Camera) -> Result<usize,
         camera,
     )?
     .ok_or(SimError::NoPointing("scene.target_file"))?;
+    scene.target_file = None;
     let (cra, cdec) = g
         .camera_wcs
         .pixel_to_world(g.camera_wcs.crpix0[0], g.camera_wcs.crpix0[1]);
@@ -1050,7 +1095,7 @@ pub fn add_tle_file_targets(scene: &mut Scene, camera: &Camera) -> Result<usize,
     for tgt in all {
         let dirs: Option<Vec<V3>> = (0..=n)
             .map(|k| {
-                g.target_at(&tgt, camera.exposure_s * f64::from(k) / f64::from(n))
+                g.target_at(tgt, camera.exposure_s * f64::from(k) / f64::from(n))
                     .ok()
                     .map(|(v, _)| v.apparent)
             })
@@ -1061,7 +1106,7 @@ pub fn add_tle_file_targets(scene: &mut Scene, camera: &Camera) -> Result<usize,
             .map(|d| angle(d[0], d[1]))
             .fold(0.0, f64::max);
         if dirs.iter().any(|&d| angle(d, centre) < radius + step) {
-            scene.targets.push(tgt);
+            scene.targets.push(tgt.clone());
             added += 1;
         }
     }
@@ -1290,8 +1335,9 @@ pub fn render_profile(scene: &Scene, profile: &Profile, seed: u64) -> Result<Fra
     };
     let camera = &profile.camera;
     profile.validate().map_err(SimError::BadProfile)?;
+    let ctx = &mut DrawCtx::default();
     let settings = profile
-        .draw(&mut Profile::settings_rng(seed))
+        .draw_with_ctx(&mut Profile::settings_rng(seed), ctx)
         .map_err(SimError::BadProfile)?;
     if scene.catalog.is_some() {
         return Err(SimError::CatalogNotLoaded);
@@ -1341,6 +1387,7 @@ pub fn render_profile(scene: &Scene, profile: &Profile, seed: u64) -> Result<Fra
         .collect::<Result<Vec<_>, _>>()?;
     let mut streak_specs = scene.streaks.clone();
     if let Some(r) = &scene.random_streaks {
+        r.validate().map_err(SimError::BadProfile)?;
         streak_specs.extend(r.draw(w, h, &mut Rng::new(seed ^ STREAK_STREAM)));
     }
     let mut streaks = streak_specs
@@ -1365,11 +1412,12 @@ pub fn render_profile(scene: &Scene, profile: &Profile, seed: u64) -> Result<Fra
         .with_field(Some(field));
     let motion = profile.pointing.as_ref().and_then(|spec| {
         let mut mrng = Rng::new(seed ^ MOTION_STREAM);
-        let mut m = MotionPath::draw(
+        let mut m = MotionPath::draw_with_ctx(
             spec,
             camera.exposure_s,
             camera.pixel_scale_arcsec,
             &mut mrng,
+            ctx,
         );
         if m.roll_rad_per_s != 0.0 {
             m.roll_centre_px = Some(spec.roll_centre_px.unwrap_or([
@@ -1640,7 +1688,12 @@ pub fn render_profile(scene: &Scene, profile: &Profile, seed: u64) -> Result<Fra
                 if i < 0 || j < 0 || i >= w as i64 || j >= h as i64 {
                     return 0.0;
                 }
-                img[j as usize * w + i as usize] + floor
+                let k = j as usize * w + i as usize;
+                let response = noise.flat.map_or(1.0, |map| map[k]);
+                if response <= 0.0 {
+                    return 0.0;
+                }
+                (img[k] + floor) / (response * response)
             };
             if let Some((sx, sy, sf)) = psf.crlb(st.x, st.y, st.flux_e, var) {
                 st.crlb_px = Some([sx, sy]);
@@ -1652,7 +1705,7 @@ pub fn render_profile(scene: &Scene, profile: &Profile, seed: u64) -> Result<Fra
     let readout_bands = match &profile.readout_faults {
         Some(f) => {
             let mut frng = Rng::new(seed ^ READOUT_FAULT_STREAM);
-            let bands = f.draw(h, &mut frng);
+            let bands = f.draw_with_ctx(h, &mut frng, ctx);
             let ((mut lo, mut hi), integer) = output_range(profile);
             let finite = |v: f64| v.is_finite() && v.abs() < 1e12;
             if !finite(lo) {
@@ -1662,7 +1715,15 @@ pub fn render_profile(scene: &Scene, profile: &Profile, seed: u64) -> Result<Fra
                 hi = adu.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             }
             let range = (lo, hi.max(lo));
-            crate::detector::apply_bands(&mut adu, w, &bands, range, integer, f, &mut frng);
+            crate::detector::apply_bands_with_ctx(
+                &mut adu,
+                w,
+                &bands,
+                (range, integer),
+                f,
+                &mut frng,
+                ctx,
+            );
             bands
         }
         None => vec![],
@@ -1703,7 +1764,7 @@ pub fn render_profile(scene: &Scene, profile: &Profile, seed: u64) -> Result<Fra
                 })
             }),
             wcs: geom.as_ref().map(|g| g.sky_wcs),
-            header_wcs: wrong_header_wcs(profile, geom.as_ref().map(|g| &g.sky_wcs), seed),
+            header_wcs: wrong_header_wcs(profile, geom.as_ref().map(|g| &g.sky_wcs), seed, ctx),
             pointing: geom.as_ref().map(|g| PointingTruth {
                 apparent: g.pointing,
                 reported: reported_pointing(
@@ -1712,6 +1773,7 @@ pub fn render_profile(scene: &Scene, profile: &Profile, seed: u64) -> Result<Fra
                     seed,
                     motion.as_ref(),
                     scene.header_bias_arcsec,
+                    ctx,
                 ),
                 quaternion: g.quaternion(),
                 camera_wcs: g.camera_wcs,
@@ -1962,6 +2024,89 @@ mod tests {
             height: 96,
             ..Camera::default()
         }
+    }
+
+    /// A quarter response gives the same pixels and centroid precision as
+    /// a quarter of the source flux. The flux bound is in incident electrons.
+    #[test]
+    fn flat_response_enters_fisher_information() {
+        let frame = |flux: f64, response: f64| {
+            let profile: Profile = serde_json::from_value(serde_json::json!({
+                "camera": {"width":64, "height":64, "sky":{"e_per_s":0.0}, "fwhm_px":2.0, "read_noise_e":4.0},
+                "flat":{"field_stop":{"radius_px":3.0,"edge_px":0.0,"outside":response}}
+            })).unwrap();
+            let s = Scene {
+                stars: vec![px_star(12.0, 12.0, flux)],
+                ..Scene::default()
+            };
+            render_profile(&s, &profile, 0).unwrap()
+        };
+        let a = frame(10_000.0, 0.25);
+        let b = frame(2_500.0, 1.0);
+        assert_eq!(a.expected_e, b.expected_e);
+        assert_eq!(a.adu, b.adu);
+        let (x, y) = (&a.truth.stars[0], &b.truth.stars[0]);
+        assert_eq!(x.crlb_px.unwrap(), y.crlb_px.unwrap());
+        assert_eq!(x.crlb_flux_e.unwrap(), 4.0 * y.crlb_flux_e.unwrap());
+        let blind = frame(10_000.0, 0.0);
+        assert_eq!(blind.truth.stars[0].crlb_px, None);
+        assert_eq!(blind.truth.stars[0].crlb_flux_e, None);
+    }
+
+    #[test]
+    fn linked_rows_cross_frame_settings_motion_and_readout() {
+        let linked = serde_json::json!({"empirical_linked":{"group":"row","values":[1,2,3,4]}});
+        let profile: Profile = serde_json::from_value(serde_json::json!({
+            "camera":{"width":32,"height":32,"pixel_scale_arcsec":1},
+            "sky_e_per_s": linked,
+            "pointing":{"drift_arcsec_per_s":linked},
+            "readout_faults":{"probability":1,"bands":linked,"band_rows":linked}
+        }))
+        .unwrap();
+        for seed in 0..12 {
+            let t = render_profile(&Scene::default(), &profile, seed)
+                .unwrap()
+                .truth;
+            let [x, y] = t.instrument.pointing_motion.unwrap().drift_px_per_s;
+            assert!((libm::hypot(x, y) - t.sky_e_per_s).abs() < 1e-10);
+            let n = t.sky_e_per_s as usize;
+            assert_eq!(t.instrument.readout_bands.len(), n);
+            assert!(t
+                .instrument
+                .readout_bands
+                .iter()
+                .all(|b| b.last - b.first + 1 == n));
+        }
+    }
+
+    #[test]
+    fn thinned_light_curve_reaches_shutter_close() {
+        // 251 intervals leave a final sample off the stride used to thin the curve.
+        let cfg = serde_json::json!({
+            "camera": {"width": 64, "height": 64, "exposure_s": 3.0},
+            "scene": {
+                "time": {"start_utc": "2026-11-17T03:00:00"},
+                "pointing": {"track": "test"},
+                "targets": [{
+                    "name": "test",
+                    "orbit": {"tle": [
+                        "1 99201U          26320.50000000  .00000000  00000-0  00000+0 0    01",
+                        "2 99201  55.0000 180.0000 0050000  90.0000   0.0000  2.00560000    09"
+                    ]},
+                    "brightness": {"mag": 11.0}
+                }]
+            },
+            "overrides": {"sampling": {"max_step_s": 0.01199}}
+        });
+        let c = crate::config_from_value(&cfg, "test").unwrap();
+        let frame = render_profile(&c.scene, &c.profile, c.seed).unwrap();
+        let t = &frame.truth.targets[0];
+        assert!(t.segments > 200 && t.light_curve.len() <= 200);
+        assert_eq!(t.light_curve.first().unwrap()[0], 0.0);
+        assert_eq!(
+            t.light_curve.last().unwrap()[0],
+            c.profile.camera.exposure_s
+        );
     }
 
     #[test]

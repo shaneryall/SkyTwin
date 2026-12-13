@@ -49,7 +49,8 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
           cargo install --locked --path crates/skytwin-cli
-          python -m pip install ./crates/skytwin-py ./tools/calibrate
+          python -m pip install --require-hashes -r scripts/ci/test.txt
+          python -m pip install --no-deps --no-build-isolation ./crates/skytwin-py ./tools/calibrate
           python -m pip install --require-hashes -r scripts/docs/requirements.txt
       - name: Build the site (warnings fail the build)
         run: mkdocs build --strict
@@ -76,7 +77,8 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
           cargo install --locked --path crates/skytwin-cli
-          python -m pip install ./crates/skytwin-py ./tools/calibrate
+          python -m pip install --require-hashes -r scripts/ci/test.txt
+          python -m pip install --no-deps --no-build-isolation ./crates/skytwin-py ./tools/calibrate
           python -m pip install --require-hashes -r scripts/docs/requirements.txt
       - name: Publish
         run: |
@@ -84,7 +86,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             version="${GITHUB_REF_NAME#v}"
-            mike deploy --push --update-aliases "${version%.*}" latest
+            mike deploy --push --update-aliases "$version" latest
             mike set-default --push latest
           else
             mike deploy --push dev

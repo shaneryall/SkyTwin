@@ -14,10 +14,10 @@ use std::sync::{Mutex, OnceLock};
 
 use skytwin_core::fits::write_image;
 use skytwin_core::param::DrawCtx;
+use skytwin_core::render::{add_tle_targets, load_tle_targets, target_visible_with};
 use skytwin_core::rng::Rng;
 use skytwin_core::{
-    add_catalog_stars, add_tle_file_targets, load_config, render_profile, target_visible, Config,
-    Scene, TimeSpec, Utc,
+    add_catalog_stars, load_config, render_profile, Config, Scene, Target, TimeSpec, Utc,
 };
 
 /// Command-line usage, printed for `--help` and on bad arguments.
@@ -133,8 +133,9 @@ fn generate(cfg: &Config, seed: u64, out_path: &Path, opts: Opts) -> Result<Vec<
         }
         return generate_batch(cfg, seed, out_path, opts);
     }
+    let file_targets = load_tle_targets(&cfg.scene).map_err(|e| e.to_string())?;
     let Some(q) = cfg.sequence.clone() else {
-        return render_one(cfg, cfg.scene.clone(), seed, out_path, opts);
+        return render_one(cfg, cfg.scene.clone(), seed, out_path, opts, &file_targets);
     };
     let n = q.frames;
     let t0 = cfg.scene.time.as_ref().expect("checked").start_utc.clone();
@@ -162,7 +163,7 @@ fn generate(cfg: &Config, seed: u64, out_path: &Path, opts: Opts) -> Result<Vec<
         }
         let mut scene = cfg.scene.clone();
         let t_rel = step as f64 * q.cadence_s;
-        let tk = start.add_seconds(t_rel).to_string();
+        let tk = start.add_seconds(t_rel).iso_precise();
         if let Some(w) = &q.pointing_walk {
             if step > 0 {
                 walk_e += w.step_arcsec * prng.normal();
@@ -201,7 +202,9 @@ fn generate(cfg: &Config, seed: u64, out_path: &Path, opts: Opts) -> Result<Vec<
         });
         step += 1;
         if let Some(name) = &q.only_visible {
-            if !target_visible(&scene, &cfg.profile.camera, name).map_err(|e| e.to_string())? {
+            if !target_visible_with(&scene, &cfg.profile.camera, name, &file_targets)
+                .map_err(|e| e.to_string())?
+            {
                 skipped += 1;
                 continue;
             }
@@ -209,7 +212,14 @@ fn generate(cfg: &Config, seed: u64, out_path: &Path, opts: Opts) -> Result<Vec<
         let k = kept;
         let frame_seed = seed.wrapping_add(k as u64);
         let path = PathBuf::from(format!("{}_{k:03}.fits", stem.display()));
-        written.extend(render_one(cfg, scene, frame_seed, &path, opts)?);
+        written.extend(render_one(
+            cfg,
+            scene,
+            frame_seed,
+            &path,
+            opts,
+            &file_targets,
+        )?);
         index.push(serde_json::json!({
             "frame": k,
             "file": path.file_name().map(|f| f.to_string_lossy().into_owned()),
@@ -337,10 +347,11 @@ fn render_one(
     seed: u64,
     out_path: &Path,
     opts: Opts,
+    file_targets: &[Target],
 ) -> Result<Vec<PathBuf>, String> {
     let cam = &cfg.profile.camera;
     add_catalog_stars(&mut scene, cam).map_err(|e| e.to_string())?;
-    add_tle_file_targets(&mut scene, cam).map_err(|e| e.to_string())?;
+    add_tle_targets(&mut scene, cam, file_targets).map_err(|e| e.to_string())?;
     let frame = render_profile(&scene, &cfg.profile, seed).map_err(|e| e.to_string())?;
     write_frame(cfg, &frame, out_path, opts)
 }
@@ -634,6 +645,39 @@ mod tests {
         generate(&cfg, 1, &d.join("one.fits"), opts).unwrap();
         assert!(d.join("one.sequence.json").is_file());
         assert!(d.join("one_000.fits").is_file());
+    }
+
+    #[test]
+    fn submillisecond_sequence_keeps_distinct_exposure_times() {
+        let d = scratch("fast");
+        std::fs::create_dir_all(&d).unwrap();
+        let cfg = skytwin_core::config_from_value(
+            &serde_json::json!({
+                "camera":{"width":8,"height":8,"exposure_s":0.0001},
+                "scene":{"time":{"start_utc":"2026-12-31T23:59:59.9994"}},
+                "sequence":{"frames":4,"cadence_s":0.0003}
+            }),
+            "test",
+        )
+        .unwrap();
+        generate(&cfg, 0, &d.join("fast.fits"), Opts::default()).unwrap();
+        let read = |p: &Path| -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap()
+        };
+        let index = read(&d.join("fast.sequence.json"));
+        for (k, ts) in [
+            "2026-12-31T23:59:59.9994",
+            "2026-12-31T23:59:59.9997",
+            "2027-01-01T00:00:00.000",
+            "2027-01-01T00:00:00.0003",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_eq!(index[k]["start_utc"], *ts);
+            let truth = read(&d.join(format!("fast_{k:03}.truth.json")));
+            assert_eq!(truth["time"]["start_utc"], *ts);
+        }
     }
 
     /// A pointing walk needs both RA and Dec, and a sequence needs a time.

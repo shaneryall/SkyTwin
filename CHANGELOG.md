@@ -6,6 +6,52 @@ All notable changes to Skytwin are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-13
+
+### Fixed
+
+- `skytwin-export --overwrite` finishes writing a new training set before
+  replacing the previous one. It checks the previous manifest, file names and
+  frame range before replacing a set. Keep enough
+  free space for both sets, or choose a fresh output directory.
+- Invalid tile dimensions fail before rendering. COCO annotations stream
+  to disk. Empty ranges still produce an empty training split.
+- Centroid and incident-flux uncertainties account for each pixel's flat
+  response. A fully masked source has no finite bound.
+- Linked frame settings now share their sampled row across pointing motion,
+  header errors and readout faults. Invalid distributions fail validation
+  before sampling. Detector maps keep their own independent draws.
+- Sequences retain up to nine fractional digits in exposure times. **Pixels
+  can change** for sequences that previously rounded times to milliseconds
+  and for scenes affected by the corrected linked draws.
+- Target light curves include shutter close. Detector scoring follows the
+  recorded path of curved streaks and targets.
+
+### Added
+
+- Read the base seed from `Simulator.seed` even when the batch is empty.
+  From the root of a checkout with the Python package installed, check the
+  seed without rendering a frame.
+
+  ```bash
+  skytwin-export examples/two-streaks.json out/empty --frames 0 --seed 42
+  ```
+
+  The `effective_seed` in `out/empty/skytwin.json` is 42.
+- Export manifests now record the base seed in `effective_seed` and file
+  hashes in `input_sha256`. The existing `seed` field still records the
+  command-line override, or `null`.
+- `scripts/benchmark.py` measures loading, rendering, streaming and export.
+- The citation includes the Zenodo DOI and the author's ORCID.
+
+### Changed
+
+- Batches and sequences parse the target file once per run.
+- Skytwin uses `fayde-core` and `fayde-catalog` 0.4.0.
+- The Rust packages require `serde_json` 1.0.157 or later. The lockfile now
+  uses Serde 1.0.230.
+- The README and package metadata include updated links and author details.
+
 ## [0.1.0] - 2026-11-25
 
 ### Added
@@ -81,5 +127,6 @@ All notable changes to Skytwin are listed here. The format follows
   `SITEELEV` and `AIRMASS` header keywords and the site and atmosphere in
   the truth. Example `examples/ground-tracks-meo.json`.
 
-[Unreleased]: https://github.com/shaneryall/SkyTwin/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/shaneryall/SkyTwin/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/shaneryall/SkyTwin/compare/v0.1.0...v0.1.2
 [0.1.0]: https://github.com/shaneryall/SkyTwin/releases/tag/v0.1.0

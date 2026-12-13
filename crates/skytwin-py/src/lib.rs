@@ -130,6 +130,11 @@ impl Native {
         Ok(Native { gen: Arc::new(gen) })
     }
 
+    /// Base seed, including any override passed at load time.
+    fn seed(&self) -> u64 {
+        self.gen.seed_of(0)
+    }
+
     /// Frames in the batch (1 without a batch block).
     fn frames(&self) -> usize {
         self.gen.frames()

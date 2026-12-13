@@ -32,6 +32,7 @@ import zlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -109,7 +110,7 @@ def class_names(by_form: bool = False, kinds: Sequence[str] = CLASSES) -> list[s
     return [n for n in names if n.split("_")[0] in kinds]
 
 
-def objects(truth: dict, *, min_radius_px: float | None = None, streak_px: float | None = None) -> list[Obj]:
+def objects(truth: dict[str, Any], *, min_radius_px: float | None = None, streak_px: float | None = None) -> list[Obj]:
     """Every source in a frame's truth that has a drawn path.
 
     ``radius`` is the label's ``extent_px`` or ``min_radius_px`` (default:
@@ -225,8 +226,13 @@ def boxes(
             if cut is None or _area(cut) < min_visible * _area(full) or o.snr < min_snr:
                 continue
             xyxy = (cut[0] - rect[0], cut[1] - rect[1], cut[2] - rect[0], cut[3] - rect[1])
-            corners = ((xyxy[0], xyxy[1]), (xyxy[2], xyxy[1]), (xyxy[2], xyxy[3]), (xyxy[0], xyxy[3]))
-            out.append(Box(o, tuple(float(v) for v in xyxy), corners, o.snr))
+            corners: tuple[tuple[float, float], ...] = (
+                (xyxy[0], xyxy[1]),
+                (xyxy[2], xyxy[1]),
+                (xyxy[2], xyxy[3]),
+                (xyxy[0], xyxy[3]),
+            )
+            out.append(Box(o, (float(xyxy[0]), float(xyxy[1]), float(xyxy[2]), float(xyxy[3])), corners, o.snr))
             continue
         inside = _clip(o.path, *rect)
         on_image = sum(_length(p) for p in _clip(o.path, *image))
@@ -241,17 +247,20 @@ def boxes(
             continue
         xyxy = (cut[0] - rect[0], cut[1] - rect[1], cut[2] - rect[0], cut[3] - rect[1])
         corners = _rotated(np.concatenate(inside) - np.array(rect[:2]), r, tw, th)
-        out.append(Box(o, tuple(float(v) for v in xyxy), corners, snr))
+        out.append(Box(o, (float(xyxy[0]), float(xyxy[1]), float(xyxy[2]), float(xyxy[3])), corners, snr))
     return out
 
 
-def _intersect(a, b):
+_Rect = tuple[float, float, float, float]
+
+
+def _intersect(a: _Rect, b: _Rect) -> _Rect | None:
     """Overlap of two ``(x0, y0, x1, y1)`` rectangles, or None."""
     x0, y0, x1, y1 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
     return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
 
 
-def _area(b) -> float:
+def _area(b: _Rect) -> float:
     """Area of a ``(x0, y0, x1, y1)`` rectangle."""
     return (b[2] - b[0]) * (b[3] - b[1])
 
@@ -290,7 +299,7 @@ def _rotated(pts: np.ndarray, r: float, w: float, h: float) -> tuple[tuple[float
     return ((float(x0), float(y0)), (float(x1), float(y0)), (float(x1), float(y1)), (float(x0), float(y1)))
 
 
-def _clip_polygon(poly, w: float, h: float) -> list[np.ndarray]:
+def _clip_polygon(poly: Iterable[np.ndarray], w: float, h: float) -> list[np.ndarray]:
     """``poly`` (corners in order) cut to the tile ``[0, w] × [0, h]``
     (Sutherland–Hodgman)."""
     out = [np.asarray(p, float) for p in poly]
@@ -392,11 +401,11 @@ def yolo_obb_lines(bxs: Iterable[Box], names: Sequence[str], tile_size: tuple[in
     return out
 
 
-def coco_annotations(bxs: Iterable[Box], names: Sequence[str], image_id: int, first_id: int) -> list[dict]:
+def coco_annotations(bxs: Iterable[Box], names: Sequence[str], image_id: int, first_id: int) -> list[dict[str, Any]]:
     """COCO annotations (``bbox`` as ``[x, y, w, h]``, category ids from 1),
     each with a ``skytwin`` record: form, signal-to-noise, saturation,
     rotated box and source in the truth."""
-    out = []
+    out: list[dict[str, Any]] = []
     for b in bxs:
         k = class_id(b.obj, names)
         if k is None:
@@ -423,15 +432,27 @@ def coco_annotations(bxs: Iterable[Box], names: Sequence[str], image_id: int, fi
     return out
 
 
+def validate_tiling(size: int | None, overlap: int) -> None:
+    """Reject tiles with empty pixels, gaps or no forward progress."""
+    if size is not None and size <= 0:
+        raise ValueError("tile size must be positive")
+    if overlap < 0 or (size is not None and overlap >= size) or (size is None and overlap):
+        raise ValueError("overlap requires a tile size and must be between zero and tile size minus one")
+
+
 def tiles(width: int, height: int, size: int | None = None, overlap: int = 0) -> list[tuple[int, int, int, int]]:
     """Tiles ``(x0, y0, w, h)`` of at most ``size`` px covering the image,
     overlapping by at least ``overlap`` px, the last in each row and column
     flush with the edge. One tile (the image) without a size."""
 
+    if width <= 0 or height <= 0:
+        raise ValueError("image dimensions must be positive")
+    validate_tiling(size, overlap)
+
     def starts(n: int) -> list[int]:
         if size is None or size >= n:
             return [0]
-        step = max(size - overlap, 1)
+        step = size - overlap
         s = list(range(0, n - size, step))
         return [*s, n - size]
 

@@ -31,13 +31,13 @@ __version__ = _native.__version__
 class Frame(NamedTuple):
     """One simulated frame."""
 
-    index: int
+    index: int  # type: ignore[assignment]  # Public field shadows tuple.index.
     """Index in the batch."""
     seed: int
     """Seed it was drawn with (the file's seed + index)."""
     image: np.ndarray
     """Pixels as delivered (the profile's output type), shape (rows, columns)."""
-    truth: dict
+    truth: dict[str, Any]
     """Everything drawn: stars, streaks, targets, WCS, pointing, detector
     effects (the same as the ``.truth.json`` file)."""
     expected: np.ndarray | None
@@ -45,7 +45,7 @@ class Frame(NamedTuple):
     target for denoising or detection."""
 
 
-def _frame(t: tuple) -> Frame:
+def _frame(t: _native.RawFrame) -> Frame:
     """A :class:`Frame` from the extension's raw tuple (pixel and expected buffers wrapped without a copy)."""
     index, seed, w, h, dtype, image, truth, expected = t
     img = np.frombuffer(image, dtype=dtype).reshape(h, w)
@@ -61,11 +61,16 @@ class Simulator:
     directory. ``seed`` replaces the file's seed.
     """
 
-    def __init__(self, scene: str | os.PathLike | dict[str, Any], seed: int | None = None):
+    def __init__(self, scene: str | os.PathLike[str] | dict[str, Any], seed: int | None = None):
         if isinstance(scene, dict):
             self._native = _native.Native.from_json(json.dumps(scene), seed)
         else:
             self._native = _native.Native.from_path(str(Path(scene)), seed)
+
+    @property
+    def seed(self) -> int:
+        """The base seed after any override, including for an empty batch."""
+        return self._native.seed()
 
     def __len__(self) -> int:
         """Frames in the batch (``batch.frames``, else 1)."""

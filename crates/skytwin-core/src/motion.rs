@@ -206,7 +206,17 @@ impl MotionPath {
     /// turn·m))` at `m` seconds from mid-exposure; its offset is that
     /// integrated from mid-exposure, replacing the straight drift term.
     pub fn draw(spec: &PointingMotion, exposure: f64, scale: f64, rng: &mut Rng) -> Self {
-        let ctx = &mut DrawCtx::default();
+        Self::draw_with_ctx(spec, exposure, scale, rng, &mut DrawCtx::default())
+    }
+
+    /// Draw motion using the linked rows already selected for this frame.
+    pub(crate) fn draw_with_ctx(
+        spec: &PointingMotion,
+        exposure: f64,
+        scale: f64,
+        rng: &mut Rng,
+        ctx: &mut DrawCtx,
+    ) -> Self {
         let mut d = |p: &Option<Param>, default: f64| {
             p.as_ref().map_or(default, |p| p.draw(rng, ctx)).max(0.0)
         };

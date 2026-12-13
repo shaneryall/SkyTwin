@@ -22,11 +22,16 @@ lens fixes (radial distortion about the optical axis). The matched stars
 also give the photometric zeropoint.
 """
 
+from __future__ import annotations
+
 import csv
 import json
 import os
 import shutil
 import subprocess
+from collections.abc import Sequence
+from os import PathLike
+from typing import Any
 
 import numpy as np
 from astropy.io import fits
@@ -38,24 +43,24 @@ from . import trails
 from .util import FWHM_PER_SIGMA, header_number, is_csv, mad_sigma, most_common, open_text, read_json, run_skytwin
 
 
-def find_fayde(path=None):
+def find_fayde(path: PathLike[str] | str | None = None) -> Any:
     """The fayde binary: `path` if given, else the one on the PATH (None if there is none)."""
     return path or shutil.which("fayde")
 
 
-def _wrap(a):
+def _wrap(a: Any) -> Any:
     """Angles in degrees wrapped to [-180, 180)."""
     return (np.asarray(a) + 180.0) % 360.0 - 180.0
 
 
-def _circ_median(a):
+def _circ_median(a: Any) -> Any:
     """Median of angles in degrees, taken about their circular mean so the wrap does not split them."""
     a = np.asarray(a, float)
     ref = np.degrees(np.arctan2(np.mean(np.sin(np.radians(a))), np.mean(np.cos(np.radians(a)))))
     return float(ref + np.median(_wrap(a - ref)))
 
 
-def solve_one(fayde, f, ucac4, ra, dec, scale, deadline=20):
+def solve_one(fayde: Any, f: Any, ucac4: Any, ra: Any, dec: Any, scale: Any, deadline: int = 20) -> Any:
     """Fayde's plate solve of frame `f` (a dict), or None when it fails.
 
     The search is within 2° of `ra`, `dec` (deg) when given, and at `scale` (arcsec/px, ±3%) when given,
@@ -86,13 +91,22 @@ def solve_one(fayde, f, ucac4, ra, dec, scale, deadline=20):
     return r if r.get("solved") else None
 
 
-def enclosed(psf_comps, r):
+def enclosed(psf_comps: Any, r: Any) -> Any:
     """Fraction of a multi-Gaussian PSF [(fraction, fwhm_px)] within radius r."""
     k = FWHM_PER_SIGMA
     return sum(f * (1 - np.exp(-r * r / (2 * (w / k) ** 2))) for f, w in psf_comps)
 
 
-def star_zeropoints(f, pairs, gain, exposure, sat, psf_comps, r_ap=8.0, mag_range=(8.5, 14.5)):
+def star_zeropoints(
+    f: Any,
+    pairs: Any,
+    gain: float,
+    exposure: float,
+    sat: Any,
+    psf_comps: Any,
+    r_ap: float = 8.0,
+    mag_range: Any = (8.5, 14.5),
+) -> Any:
     """Zeropoint (mag giving 1 e-/s) from each matched catalogue star in `pairs`.
 
     Aperture flux within `r_ap` px less the median of the 12-20 px annulus, corrected to total flux with
@@ -123,23 +137,23 @@ def star_zeropoints(f, pairs, gain, exposure, sat, psf_comps, r_ap=8.0, mag_rang
 
 
 def calibrate(
-    files,
-    headers,
-    metas,
-    km,
-    fayde,
-    ucac4,
-    scale_guess=None,
-    max_frames=60,
-    gain=1.0,
-    sat=None,
-    psf_comps=None,
-    skytwin=None,
-    catalog=None,
-    work=None,
-    extinction=None,
-    x0=0,
-):
+    files: Sequence[str],
+    headers: Sequence[Any],
+    metas: list[dict[str, Any]],
+    km: dict[str, Any],
+    fayde: Any,
+    ucac4: Any,
+    scale_guess: float | None = None,
+    max_frames: int = 60,
+    gain: float = 1.0,
+    sat: float | None = None,
+    psf_comps: Any = None,
+    skytwin: str | PathLike[str] | None = None,
+    catalog: Any = None,
+    work: Any = None,
+    extinction: float | None = None,
+    x0: int = 0,
+) -> tuple[Any, Any, Any, Any]:
     """Pointing calibration from Fayde plate solves of up to `max_frames` frames.
 
     Returns (camera updates, `pointing.header` block or None, roll convention or None, notes). Pixel scale
@@ -152,7 +166,7 @@ def calibrate(
     stars through each solution (`frame_photometry`, `zeropoint_and_extinction`): every catalogue star,
     detected or not, with the colour term and, for frames with an airmass, the extinction.
     """
-    rows = []
+    rows: list[dict[str, Any]] = []
     zps, per_frame = [], []
     lim, failed = 8.0, []
     if work:
@@ -211,7 +225,7 @@ def calibrate(
         )
     else:
         notes.append(f"zeropoint not measured: {len(zps)} usable matched stars")
-    header = {}
+    header: dict[str, Any] = {}
     refs = np.array([r["ref"] for r in rows if r["ref"] is not None])
     if len(refs) >= 5:
         c = np.median(refs, axis=0)
@@ -232,6 +246,7 @@ def calibrate(
             spread = float(mad_sigma(_wrap(s - sign * v - off), 0.0))
             if best is None or spread < best[2]:
                 best = (sign, off, spread)
+        assert best is not None
         sign, off, spread = best
         if spread < 5:
             roll = {"keyword": rk, "offset_deg": round(off % 360.0, 3), "sign": sign}
@@ -242,12 +257,12 @@ def calibrate(
     return cam, (header or None), roll, notes
 
 
-def has_celestial_wcs(h):
+def has_celestial_wcs(h: Any) -> bool:
     """True when header `h` has an RA/Dec WCS."""
     return str(h.get("CTYPE1", "")).startswith("RA---") and str(h.get("CTYPE2", "")).startswith("DEC--")
 
 
-def pointing_from_wcs(h):
+def pointing_from_wcs(h: Any) -> Any:
     """Skytwin's pointing {ra_deg, dec_deg, roll_deg} of the frame whose header `h` holds a celestial WCS:
     the image centre, and the position angle (east of north) of the image +y axis there. None when the
     header has no celestial WCS or it does not convert."""
@@ -266,7 +281,7 @@ def pointing_from_wcs(h):
     return {"ra_deg": float(r0), "dec_deg": float(d0), "roll_deg": round(roll, 4)}
 
 
-def _detect(d, x0=0, nsig=6.0, sat=None, trail=None):
+def _detect(d: np.ndarray, x0: int = 0, nsig: float = 6.0, sat: float | None = None, trail: Any = None) -> Any:
     """Peaks over `nsig` σ of a frame less its 15 px median, as (x, y, peak, saturated) with 3×3 centroids.
 
     The first `x0` + 2 columns and a 2 px border are left out; a peak at or above 95% of `sat` is marked
@@ -298,7 +313,7 @@ def _detect(d, x0=0, nsig=6.0, sat=None, trail=None):
     return out
 
 
-def scene_catalog(cat):
+def scene_catalog(cat: Any) -> Any:
     """Skytwin's `scene.catalog` source for a UCAC4 directory or a CSV catalogue file (a Gaia extract with
     Skytwin's default column names); a dict is copied as it is.
 
@@ -311,7 +326,9 @@ def scene_catalog(cat):
     return {"ucac4": str(cat)}
 
 
-def _catalogue(skytwin, work, w_, h_, wcs, ucac4, mag_limit, tag):
+def _catalogue(
+    skytwin: str | PathLike[str], work: Any, w_: Any, h_: Any, wcs: Any, ucac4: Any, mag_limit: float, tag: str | int
+) -> tuple[Any, Any, Any]:
     """Catalogue stars [(ra, dec, mag, id)] on a `w_` × `h_` frame with WCS `wcs`, plus its pixel scale
     (arcsec) and parity.
 
@@ -326,7 +343,7 @@ def _catalogue(skytwin, work, w_, h_, wcs, ucac4, mag_limit, tag):
     m = wcs.pixel_scale_matrix
     scale = 3600 * float(np.sqrt(abs(np.linalg.det(m))))
     parity = "positive" if np.linalg.det(m) > 0 else "negative"
-    scene = {
+    scene: dict[str, Any] = {
         "seed": 1,
         "camera": {
             "width": w_,
@@ -358,7 +375,19 @@ def _catalogue(skytwin, work, w_, h_, wcs, ucac4, mag_limit, tag):
     )
 
 
-def catalogue_to_count(skytwin, work, w_, h_, wcs, ucac4, mag_limit, tag, min_stars=40, max_limit=18.0, step=2.0):
+def catalogue_to_count(
+    skytwin: str | PathLike[str],
+    work: Any,
+    w_: Any,
+    h_: Any,
+    wcs: Any,
+    ucac4: Any,
+    mag_limit: float,
+    tag: str | int,
+    min_stars: int = 40,
+    max_limit: float = 18.0,
+    step: float = 2.0,
+) -> tuple[Any, Any, Any, Any]:
     """`_catalogue` with its magnitude limit made fainter, `step` at a time up to `max_limit`, until the
     frame holds `min_stars` catalogue stars: a limit that suits a field tens of degrees wide leaves a
     sub-degree field with a handful. Returns (stars, scale, parity, limit used); callers pass the limit
@@ -371,10 +400,10 @@ def catalogue_to_count(skytwin, work, w_, h_, wcs, ucac4, mag_limit, tag, min_st
         lim = min(lim + step, max_limit)
 
 
-_COLOURS = {}
+_COLOURS: dict[str, dict[int, float]] = {}
 
 
-def catalogue_colours(cat):
+def catalogue_colours(cat: Any) -> dict[int, float]:
     """Colour index (BP-RP) by source id from a CSV catalogue's `bp_rp` column, cached per file; empty for
     UCAC4 and for rows without one."""
     if isinstance(cat, dict) or not is_csv(cat):
@@ -393,7 +422,7 @@ def catalogue_colours(cat):
     return _COLOURS[cat]
 
 
-def _tan(ra, dec, ra0, dec0):
+def _tan(ra: Any, dec: Any, ra0: Any, dec0: Any) -> tuple[Any, Any]:
     """Gnomonic (tangent-plane) coordinates (xi, eta) in degrees of `ra`, `dec` about `ra0`, `dec0`."""
     a, d, a0, d0 = map(np.radians, (ra, dec, ra0, dec0))
     cosc = np.sin(d0) * np.sin(d) + np.cos(d0) * np.cos(d) * np.cos(a - a0)
@@ -403,22 +432,22 @@ def _tan(ra, dec, ra0, dec0):
 
 
 def from_header_wcs(
-    files,
-    skytwin,
-    ucac4,
-    work,
-    x0=0,
-    sat=None,
-    gain=1.0,
-    exposures=None,
-    psf_comps=None,
-    max_frames=80,
-    mag_limit=8.0,
-    match_px=3.0,
-    trail_geo=None,
-    airmasses=None,
-    extinction=None,
-):
+    files: Sequence[str],
+    skytwin: str | PathLike[str],
+    ucac4: Any,
+    work: Any,
+    x0: int = 0,
+    sat: float | None = None,
+    gain: float = 1.0,
+    exposures: Any = None,
+    psf_comps: Any = None,
+    max_frames: int = 80,
+    mag_limit: float = 8.0,
+    match_px: float = 3.0,
+    trail_geo: Any = None,
+    airmasses: Any = None,
+    extinction: float | None = None,
+) -> Any:
     """Camera calibration from frames that carry their own celestial WCS.
 
     Detected stars are matched (within `match_px`, brightest catalogue star first, saturated peaks left
@@ -495,10 +524,10 @@ def from_header_wcs(
     R = 0.5 * np.hypot(ww, hh)
     nf = len(frames)
 
-    def unpack(p):
+    def unpack(p: Any) -> tuple[Any, Any]:
         return p[:4], p[4:].reshape(nf, 6)
 
-    def resid(p, radial=True):
+    def resid(p: Any, radial: bool = True) -> Any:
         (k1, k2, cx, cy), A = unpack(p)
         out = []
         for fr, a in zip(frames, A):
@@ -565,7 +594,19 @@ def from_header_wcs(
     return cam, notes, frames
 
 
-def forced_photometry(d, px, py, mag, gain, exposure, psf_comps, x0=0, sat=None, r_ap=None, col=None):
+def forced_photometry(
+    d: np.ndarray,
+    px: np.ndarray,
+    py: np.ndarray,
+    mag: Any,
+    gain: float,
+    exposure: float,
+    psf_comps: Any,
+    x0: int = 0,
+    sat: float | None = None,
+    r_ap: float | None = None,
+    col: Any = None,
+) -> Any:
     """Aperture photometry at every catalogue star's predicted position,
     detected or not (no selection bias), skipping stars with a neighbour
     under 2 mag fainter within 1.5 apertures or a peak within 5% of saturation `sat`.
@@ -613,7 +654,19 @@ def forced_photometry(d, px, py, mag, gain, exposure, psf_comps, x0=0, sat=None,
     return out
 
 
-def frame_photometry(d, px, py, mag, col, gain, exposure, psf_comps=None, x0=0, sat=None, trail=None):
+def frame_photometry(
+    d: np.ndarray,
+    px: np.ndarray,
+    py: np.ndarray,
+    mag: Any,
+    col: Any,
+    gain: float,
+    exposure: float,
+    psf_comps: Any = None,
+    x0: int = 0,
+    sat: float | None = None,
+    trail: Any = None,
+) -> Any:
     """Photometry rows [(mag, zeropoint, S/N, colour)] of the catalogue stars at (`px`, `py`) in frame `d`:
     boxes along the trails (`trails.photometry`) when `trail` (length px, angle deg) is a trail, else
     `forced_photometry`."""
@@ -623,7 +676,7 @@ def frame_photometry(d, px, py, mag, col, gain, exposure, psf_comps=None, x0=0, 
     return forced_photometry(d, px, py, mag, gain, exposure, comps, x0, sat, col=col)
 
 
-def good_bins(rows, min_snr=10.0, step=0.5):
+def good_bins(rows: Sequence[Any], min_snr: float = 10.0, step: float = 0.5) -> Any:
     """[(lo, hi)] magnitude bins of `step` holding 10 or more of photometry `rows` whose median S/N reaches
     `min_snr`: the stars `zeropoint_from_forced` uses. Choosing by the bin's median, not each star's S/N,
     keeps noise from selecting the measures that came out bright."""
@@ -638,7 +691,9 @@ def good_bins(rows, min_snr=10.0, step=0.5):
     return out
 
 
-def frame_zeropoints(per_frame, cterm=None, bins=None, min_stars=10):
+def frame_zeropoints(
+    per_frame: Any, cterm: dict[str, float] | None = None, bins: Any = None, min_stars: int = 10
+) -> Any:
     """[(airmass or None, zeropoint at colour 0)] of the frames in `per_frame` [(airmass, rows)] with
     `min_stars` stars in `bins` (default `good_bins` of all the rows): the median over those stars, with
     `cterm` applied."""
@@ -656,7 +711,13 @@ def frame_zeropoints(per_frame, cterm=None, bins=None, min_stars=10):
     return out
 
 
-def extinction_fit(per_frame, cterm=None, min_stars=10, min_frames=8, min_span=0.3):
+def extinction_fit(
+    per_frame: Any,
+    cterm: dict[str, float] | None = None,
+    min_stars: int = 10,
+    min_frames: int = 8,
+    min_span: float = 0.3,
+) -> tuple[Any, Any]:
     """Zeropoint above the atmosphere and extinction from per-frame photometry [(airmass, rows)]:
     ({zp0, k, k_err, frames, airmass}, notes) or (None, notes).
 
@@ -693,7 +754,7 @@ def extinction_fit(per_frame, cterm=None, min_stars=10, min_frames=8, min_span=0
     }, [note]
 
 
-def zeropoint_and_extinction(per_frame, extinction=None):
+def zeropoint_and_extinction(per_frame: Any, extinction: float | None = None) -> tuple[Any, Any]:
     """Zeropoint and colour term from per-frame photometry [(airmass or None, rows)]: (camera updates,
     notes). The colour term comes from `zeropoint_from_forced` over all stars. The zeropoint is the median
     of the frames' own (`frame_zeropoints`) when 5 or more frames have enough stars: a passing cloud dims
@@ -746,7 +807,9 @@ def zeropoint_and_extinction(per_frame, extinction=None):
     return cam, notes
 
 
-def zeropoint_from_forced(rows, min_snr=10.0, step=0.5, min_bin=30, with_colour=False):
+def zeropoint_from_forced(
+    rows: Sequence[Any], min_snr: float = 10.0, step: float = 0.5, min_bin: int = 30, with_colour: bool = False
+) -> Any:
     """Zeropoint from forced photometry rows [(mag, zeropoint, S/N[, colour])].
 
     Per magnitude bin of `step` mag the median S/N and zeropoint; bins of at least 10 stars whose median
@@ -763,7 +826,7 @@ def zeropoint_from_forced(rows, min_snr=10.0, step=0.5, min_bin=30, with_colour=
     Returns (zeropoint or None, notes), or (zeropoint or None, notes, colour term or None) `with_colour`.
     """
 
-    def fail(msg):
+    def fail(msg: str) -> Any:
         return (None, [msg], None) if with_colour else (None, [msg])
 
     if len(rows) < 20:

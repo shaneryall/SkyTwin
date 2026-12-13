@@ -58,7 +58,7 @@ longer a rectangle (YOLO-OBB and COCO's `rotated_box` give the corners).
 
 | Option | Effect | Default |
 | --- | --- | --- |
-| `--frames` | Frames to render | the scene's `batch.frames`, else 1 |
+| `--frames` | Frames to render | remaining batch frames from `--start` |
 | `--start` | First frame index | 0 |
 | `--seed` | Replaces the scene's seed | the scene's |
 | `--format` | `yolo`, `yolo-obb` or `coco`; repeat for several. `yolo` and `yolo-obb` both write `labels/`, so choose one. | `yolo` |
@@ -75,9 +75,19 @@ longer a rectangle (YOLO-OBB and COCO's `rotated_box` give the corners).
 | `--keep-truth` | Also write each frame's truth file to `truth/` | off |
 | `--overwrite` | Replace an earlier export in the output folder; without it, a folder that holds one is refused | off |
 
-Frame k is the scene's frame k, with seed + k, so a set can be rebuilt or
-extended exactly. The last `--val` share of the frames
-forms the validation split, and all tiles of a frame stay in its split.
+Frame k uses the base seed plus k. For a non-empty export, Skytwin uses the
+last `--val` share of frames for validation, rounding up while keeping at least
+one training frame. All tiles from a frame stay together. With `--frames 0`,
+or if you omit `--frames` when no batch frames remain, you get a manifest
+and an empty training split. An explicit count can extend beyond the batch.
+Set `--tile` to a positive size and `--overlap` to at least 0 and less than that size.
+
+Use `--overwrite` to rebuild the selected range. The exporter writes a temporary set
+in the output directory before replacing the old images, labels, annotations,
+truth, YAML and manifest. Keep enough disk space for both sets. Use separate
+directories for different datasets or shards. Close readers during replacement.
+If the output contains unrecognised files in a managed directory, use a fresh
+destination. Unrelated files at the top level stay in place.
 
 ## Output files
 
@@ -90,6 +100,10 @@ data.yaml                                  Ultralytics dataset file
 annotations/instances_{train,val}.json     COCO
 skytwin.json                               scene, options and counts
 ```
+
+In `skytwin.json`, `effective_seed` is the base seed and `seed` is
+the command-line value, or `null`. `input_sha256` maps paths to hashes of the
+scene and any instrument, TLE and CSV files. UCAC4 directories are excluded.
 
 YOLO label lines are `class cx cy w h`, and YOLO-OBB lines are
 `class x1 y1 x2 y2 x3 y3 x4 y4`, all as fractions of the tile size. COCO

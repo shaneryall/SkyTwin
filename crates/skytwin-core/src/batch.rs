@@ -7,7 +7,7 @@
 //! number of threads; each depends only on its index.
 
 use crate::profile::{Config, RandomPointing};
-use crate::render::{add_tle_file_targets, render_profile, Frame};
+use crate::render::{add_tle_targets, load_tle_targets, render_profile, Frame};
 use crate::scene::Scene;
 
 /// Renders the frames of a batch.
@@ -15,6 +15,7 @@ use crate::scene::Scene;
 pub struct Generator {
     cfg: Config,
     base: Scene,
+    file_targets: std::sync::Arc<[crate::Target]>,
     random_pointing: Option<RandomPointing>,
     seed: u64,
     frames: usize,
@@ -24,23 +25,27 @@ impl Generator {
     /// Prepares `cfg` for rendering, seeded with `seed` if given, else the
     /// file's seed. The frame count is the batch block's, else 1.
     ///
-    /// With a fixed pointing the catalogue is read here, once for every
-    /// frame.
+    /// Parse TLE records once. With fixed pointing and time the catalogue
+    /// and field selection are also identical for every frame.
     ///
     /// # Errors
     ///
     /// Fails if `cfg` has a sequence (a sequence is not a batch), if
     /// `batch.random_pointing` is combined with a catalogue but no
-    /// `scene.time`, or if the catalogue cannot be read.
+    /// `scene.time`, or if catalogue or target preparation fails.
     pub fn new(cfg: Config, seed: Option<u64>) -> Result<Self, String> {
         if cfg.sequence.is_some() {
             return Err("a sequence is not a batch: give one or the other".into());
         }
         let random_pointing = cfg.batch.as_ref().and_then(|b| b.random_pointing.clone());
         let mut base = cfg.scene.clone();
+        let mut file_targets = load_tle_targets(&base).map_err(|e| e.to_string())?;
         if random_pointing.is_none() {
             crate::catalog::add_catalog_stars(&mut base, &cfg.profile.camera)
                 .map_err(|e| e.to_string())?;
+            add_tle_targets(&mut base, &cfg.profile.camera, &file_targets)
+                .map_err(|e| e.to_string())?;
+            file_targets.clear();
         } else if base.catalog.is_some() && base.time.is_none() {
             return Err("batch.random_pointing with a catalogue needs scene.time".into());
         }
@@ -49,6 +54,7 @@ impl Generator {
             frames: cfg.batch.as_ref().map_or(1, |b| b.frames),
             random_pointing,
             base,
+            file_targets: file_targets.into(),
             cfg,
         })
     }
@@ -94,7 +100,7 @@ impl Generator {
         }
         let cam = &self.cfg.profile.camera;
         crate::catalog::add_catalog_stars(&mut scene, cam).map_err(|e| e.to_string())?;
-        add_tle_file_targets(&mut scene, cam).map_err(|e| e.to_string())?;
+        add_tle_targets(&mut scene, cam, &self.file_targets).map_err(|e| e.to_string())?;
         Ok(scene)
     }
 

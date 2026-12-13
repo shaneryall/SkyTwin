@@ -15,9 +15,13 @@ point, the geodetic latitude and longitude under the spacecraft (radiation maps 
 Frames outside the table keep no state.
 """
 
+from __future__ import annotations
+
 import csv
 import json
 import re
+from os import PathLike
+from typing import Any
 
 import numpy as np
 from astropy import units as u
@@ -28,7 +32,7 @@ AU_KM = 149597870.7
 DAY_S = 86400.0
 
 
-def _horizons_rows(text):
+def _horizons_rows(text: Any) -> tuple[Any, Any, Any]:
     """(times POSIX s, states N×6 km and km/s, notes) from a Horizons vector table's text."""
     head, _, rest = text.partition("$$SOE")
     body = rest.partition("$$EOE")[0]
@@ -37,14 +41,14 @@ def _horizons_rows(text):
     notes = []
     if not re.search(r"Center body name:\s*Earth|Center-site name:\s*GEOCENTRIC|500@399", head, re.IGNORECASE):
         notes.append("WARNING: the table does not say it is geocentric; Skytwin needs geocentric states")
-    jd, st = [], []
+    jd, vectors = [], []
     for line in body.strip().splitlines():
         f = [x.strip() for x in line.split(",")]
         if len(f) < 8:
             continue
         jd.append(float(f[0]))
-        st.append([float(x) for x in f[2:8]])
-    st = np.array(st, float)
+        vectors.append([float(x) for x in f[2:8]])
+    st = np.array(vectors, float)
     if au:
         st[:, :3] *= AU_KM
         st[:, 3:] *= AU_KM / DAY_S
@@ -55,7 +59,7 @@ def _horizons_rows(text):
     return np.asarray(t, float), st, notes
 
 
-def load(path):
+def load(path: PathLike[str] | str) -> tuple[Any, Any, Any]:
     """(times POSIX s UTC, states N×6, notes) from the table at `path` (see the module notes), sorted by time."""
     with open(path) as fh:
         text = fh.read()
@@ -73,7 +77,7 @@ def load(path):
     return np.asarray(t, float)[order], st[order], notes
 
 
-def state_at(times, states, t, slack_s=1.0):
+def state_at(times: Any, states: np.ndarray, t: Any, slack_s: float = 1.0) -> Any:
     """(position km, velocity km/s) at POSIX time `t` by cubic Hermite interpolation, or None outside the
     table (by more than `slack_s`)."""
     if len(times) < 2 or t < times[0] - slack_s or t > times[-1] + slack_s:
@@ -90,7 +94,7 @@ def state_at(times, states, t, slack_s=1.0):
     return pos, vel
 
 
-def subpoint(pos_km, time_utc):
+def subpoint(pos_km: Any, time_utc: Any) -> tuple[Any, Any]:
     """(geodetic latitude, longitude) in degrees under a GCRS position (km) at ISO time `time_utc`."""
     t = Time(time_utc, scale="utc")
     g = GCRS(CartesianRepresentation(*(np.asarray(pos_km) * u.km)), obstime=t)
@@ -99,7 +103,7 @@ def subpoint(pos_km, time_utc):
     return float(loc.lat.deg), float(((loc.lon.deg + 180.0) % 360.0) - 180.0)
 
 
-def apply(metas, times, states):
+def apply(metas: list[dict[str, Any]], times: Any, states: np.ndarray) -> Any:
     """Give each frame meta (dicts from `keywords.frame_meta`) without a state the table's state at its
     `time_utc`, in GCRS, and its sub-satellite point when it has none. Returns how many got a state."""
     n = 0

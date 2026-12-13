@@ -474,6 +474,31 @@ pub fn csv_stars(
 ) -> Result<Vec<Star>, SimError> {
     let text = std::fs::read_to_string(&c.path)
         .map_err(|e| SimError::Catalog(format!("{}: {e}", c.path.display())))?;
+    parse_csv_stars(
+        &text,
+        c,
+        wcs,
+        camera,
+        mag_limit,
+        epoch_jyear,
+        extra_margin_px,
+    )
+}
+
+/// Parse an in-memory catalogue using the same column mapping as [`csv_stars`].
+///
+/// # Errors
+///
+/// Returns [`SimError::Catalog`] if a required column is absent.
+pub fn parse_csv_stars(
+    text: &str,
+    c: &CsvCatalog,
+    wcs: &TanWcs,
+    camera: &Camera,
+    mag_limit: f64,
+    epoch_jyear: Option<f64>,
+    extra_margin_px: f64,
+) -> Result<Vec<Star>, SimError> {
     let mut lines = text
         .lines()
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'));

@@ -1,6 +1,4 @@
-# Builds the `skytwin` Python wheels and sdist on a version tag and
-# publishes them to PyPI through trusted publishing (no API token stored).
-# The Rust crates go to crates.io by hand; see CONTRIBUTING.md, "Releasing".
+# Stage a draft on a version tag. Dispatch on a branch to rehearse without publishing.
 name: release
 
 on:
@@ -52,11 +50,11 @@ jobs:
         with:
           python-version: "3.10"
       # abi3-py310: one wheel per platform serves CPython 3.10 and later.
-      - uses: PyO3/maturin-action@423a6347767a8b16e65c2a7a7042e4a921528da8 # v1
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           working-directory: crates/skytwin-py
           target: ${{ matrix.target }}
-          args: --release --out dist
+          args: --release --locked --out dist
           manylinux: auto
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -69,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: PyO3/maturin-action@423a6347767a8b16e65c2a7a7042e4a921528da8 # v1
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           working-directory: crates/skytwin-py
           command: sdist
@@ -89,7 +87,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wheel-ubuntu-latest-x86_64
@@ -99,29 +97,169 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
       - run: cargo build --release --locked -p skytwin-cli
-      - run: pip install dist/*.whl pytest
+      - run: python -m pip install --require-hashes -r scripts/ci/smoke.txt
+      - run: python -m pip install --no-deps dist/*.whl
       - run: PATH="$PWD/target/release:$PATH" python -m pytest crates/skytwin-py/tests
 
+  cli:
+    name: CLI ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, platform: linux-arm64 }
+          - { os: macos-latest, platform: macos-arm64 }
+          - { os: macos-15-intel, platform: macos-x86_64 }
+          - { os: windows-latest, platform: windows-x86_64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build and test the archive
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+          cargo build --release --locked -p skytwin-cli
+          cargo install --locked cargo-cyclonedx@0.5.10
+          cargo cyclonedx --manifest-path crates/skytwin-cli/Cargo.toml --format json --describe binaries
+          python scripts/release/assets.py "$PLATFORM"
+          python scripts/release/smoke_cli.py dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+
+  assemble:
+    needs: [ci, version, wheels, sdist, smoke, cli]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{cli-*,wheel-*,sdist}"
+          path: dist
+          merge-multiple: true
+      - name: Check every target and write the release manifest
+        run: |
+          python scripts/release/assets.py checksums
+          python scripts/release/assets.py notes > notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            dist/
+            notes.md
+
+  draft:
+    needs: assemble
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+          create-storage-record: false
+      - name: Stage the GitHub release and verify the uploaded files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --notes-file notes.md --title "Skytwin ${GITHUB_REF_NAME#v}"
+          gh release download "$GITHUB_REF_NAME" --dir downloaded
+          cmp dist/SHA256SUMS downloaded/SHA256SUMS
+          (cd downloaded && sha256sum --check SHA256SUMS)
+
+  # Both registries use the existing reviewer-protected deployment environment.
   publish:
-    needs: [ci, version, wheels, sdist, smoke]
+    needs: draft
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write
+      contents: read
     steps:
-      # Only the wheels and the sdist: the CI run above leaves artifacts of its own.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wheel-*
-          path: dist
-          merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sdist
-          path: dist
-      - name: Only wheels and the sdist go to PyPI
+          name: release-files
+      - name: Select the Python files from the checked set
         run: |
-          ls dist
-          test -z "$(ls dist | grep -vE '\.(whl|tar\.gz)$')"
+          (cd dist && sha256sum --check SHA256SUMS)
+          mkdir python-dist
+          mv dist/*.whl "dist/skytwin-${GITHUB_REF_NAME#v}.tar.gz" python-dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: python-dist/
+
+  crates:
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish core before the command that pins it
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          cargo publish --locked -p skytwin-core
+          cargo publish --locked -p skytwin-cli
+
+  installed:
+    needs: crates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+      - name: Install the exact registry versions and render the example
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          python -m pip install --require-hashes -r scripts/ci/smoke.txt
+          hash=$(awk '/manylinux.*x86_64.whl$/ {print $1}' dist/SHA256SUMS)
+          printf 'skytwin==%s --hash=sha256:%s\n' "$version" "$hash" > wheel.txt
+          python -m pip install --only-binary=:all: --no-deps --require-hashes -r wheel.txt
+          skytwin-export examples/two-streaks.json out/python --frames 1
+          test -s out/python/skytwin.json
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+          cargo install --locked --version "=$version" skytwin-cli
+          skytwin examples/two-streaks.json out/cli.fits
+          test -s out/cli.truth.json

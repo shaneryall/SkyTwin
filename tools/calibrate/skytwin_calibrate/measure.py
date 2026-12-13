@@ -6,7 +6,12 @@ medians for the background shape, the median absolute deviation for noise
 (away from the axes) for coherent pattern noise.
 """
 
+from __future__ import annotations
+
 import warnings
+from collections.abc import Sequence
+from os import PathLike
+from typing import Any
 
 import numpy as np
 from astropy.io import fits
@@ -17,7 +22,7 @@ from . import keywords
 from .util import mad_sigma, write_rows
 
 
-def clipped_noise(a):
+def clipped_noise(a: Any) -> float | None:
     """Gaussian σ of the background from two quantiles above the lower clip.
 
     Above the clip the observed quantiles equal the true ones, so the
@@ -32,7 +37,7 @@ def clipped_noise(a):
     return float((hi - lo) / (ndtri(qs[1]) - ndtri(qs[0])))
 
 
-def _clip_quantiles(a, floor):
+def _clip_quantiles(a: Any, floor: Any) -> tuple[float, float] | None:
     """Two quantiles above the lower clip (None if over 95% is clipped)."""
     f = float((a <= a.min()).mean())
     if f > 0.95:
@@ -41,14 +46,14 @@ def _clip_quantiles(a, floor):
     return qa, min(qa + 0.3, (qa + 1) / 2)
 
 
-def _row_levels(a):
+def _row_levels(a: Any) -> Any:
     """Each row's level from a quantile above the clip (None if over 95%
     of the frame is clipped)."""
     qs = _clip_quantiles(a, 0.25)
     return None if qs is None else np.quantile(a, qs[0], axis=1)
 
 
-def row_alternation(a):
+def row_alternation(a: Any) -> float:
     """Odd/even row offset, ADU: even rows' level minus the mean of their
     odd neighbours (a read-out fault some frames show as a comb). 0 when
     it cannot be measured."""
@@ -59,7 +64,7 @@ def row_alternation(a):
     return float(np.median(lo[e] - 0.5 * (lo[e - 1] + lo[e + 1])))
 
 
-def _smooth_rows(v, iters=3):
+def _smooth_rows(v: Any, iters: int = 3) -> Any:
     """Degree-5 polynomial in row number, refitted `iters` times without 4σ outliers.
 
     Degree 5 follows a steep glare edge out to the frame's edge.
@@ -74,7 +79,7 @@ def _smooth_rows(v, iters=3):
     return np.polynomial.polynomial.polyval(x, c)
 
 
-def bad_rows(a, sigma):
+def bad_rows(a: Any, sigma: Any) -> Any:
     """Rows the read-out corrupted: bands of salt-and-pepper or saturated
     pixels, and dropped (black) rows.
 
@@ -111,7 +116,7 @@ def bad_rows(a, sigma):
     return bad
 
 
-def band_list(a, bad, high):
+def band_list(a: Any, bad: Any, high: Any) -> Any:
     """Corrupted bands as [first, last, kind]: `dropped` when over 90% of
     the band sits at the low clip, `saturated` when over 90% is at or
     above 95% of `high`, otherwise `noise`."""
@@ -131,7 +136,7 @@ def band_list(a, bad, high):
     return out
 
 
-def background(d, x0):
+def background(d: np.ndarray, x0: int) -> Any:
     """Background statistics of frame `d` right of column `x0`, in ADU.
 
     `median` and `noise` (MAD σ; from `clipped_noise` when over 20% of pixels sit at the lower clip, where
@@ -167,7 +172,7 @@ def background(d, x0):
     )
 
 
-def _block_resid(a, mask, n):
+def _block_resid(a: Any, mask: np.ndarray, n: Any) -> tuple[Any, Any]:
     """Residuals of masked block medians on an n×n grid about a quadratic surface, and the median count of
     unmasked pixels per block.
 
@@ -196,7 +201,7 @@ def _block_resid(a, mask, n):
     return r.reshape(n, n), float(np.median(cnt))
 
 
-def lag_cov(r):
+def lag_cov(r: Any) -> Any:
     """Covariance of a 2-D residual grid at lags 1 and 2 (x and y pooled,
     NaN cells skipped). Pixel noise is independent between blocks, so these
     hold only structure."""
@@ -210,7 +215,7 @@ def lag_cov(r):
     return out
 
 
-def field(d, x0, med, mad, valid=None):
+def field(d: np.ndarray, x0: int, med: Any, mad: Any, valid: np.ndarray | None = None) -> Any:
     """Background structure with sources masked (pixels 5σ above the
     background in a 3×3 mean, grown by 8 px): the RMS of 16×16 block
     medians about a quadratic surface with the RMS noise alone would give,
@@ -235,7 +240,7 @@ def field(d, x0, med, mad, valid=None):
     }
 
 
-def pattern(d, x0, med, mad, size=256):
+def pattern(d: np.ndarray, x0: int, med: Any, mad: Any, size: int = 256) -> Any:
     """The strongest coherent pattern in the central `size`² pixels: period (px), angle (deg) and amplitude
     (ADU) of the highest FFT peak away from the axes (|f| < 0.02 cycles/px excluded).
 
@@ -261,7 +266,7 @@ def pattern(d, x0, med, mad, size=256):
     )
 
 
-def sharp_mask(d, med, mad, skip_rows=None):
+def sharp_mask(d: np.ndarray, med: Any, mad: Any, skip_rows: Any = None) -> Any:
     """Single-pixel events: 8σ above background and 2.5× their neighbours,
     outside `skip_rows` (corrupted rows and the rows either side)."""
     thr = med + 8 * max(mad, 1.0)
@@ -272,12 +277,12 @@ def sharp_mask(d, med, mad, skip_rows=None):
     return ev
 
 
-def sharp_events(d, med, mad, skip_rows=None):
+def sharp_events(d: np.ndarray, med: Any, mad: Any, skip_rows: Any = None) -> int:
     """Number of single-pixel events (see `sharp_mask`)."""
     return int(sharp_mask(d, med, mad, skip_rows).sum())
 
 
-def frame(path, km):
+def frame(path: PathLike[str] | str, km: dict[str, Any]) -> dict[str, Any]:
     """Per-frame statistics of the FITS file at `path`, with header values read through keyword map `km`.
 
     On frames nearly all at the clip there is no noise to set a threshold by, so `sharp`, `bad_rows`,
@@ -307,7 +312,7 @@ def frame(path, km):
     return out
 
 
-def run(files, km, out_path, progress=True):
+def run(files: Sequence[str], km: dict[str, Any], out_path: PathLike[str] | str, progress: bool = True) -> Any:
     """Measure every frame in `files` (see `frame`), write the rows to `out_path` as JSON and return them.
 
     An unreadable frame gets a row with `file` and `error` instead, and the run carries on.

@@ -36,27 +36,27 @@ options, such as `--seed` and `--frames`, run `skytwin --help`.
 For more information, see the following pages:
 
 - Example scenes:
-  [`examples/`](https://github.com/shaneryall/SkyTwin/tree/v0.1.0/examples)
+  [`examples/`](https://github.com/shaneryall/SkyTwin/tree/v0.1.2/examples)
 - Scene files and the truth file:
-  [Scene format](https://github.com/shaneryall/SkyTwin/blob/v0.1.0/docs/scene-format.md)
+  [Scene format](https://github.com/shaneryall/SkyTwin/blob/v0.1.2/docs/scene-format.md)
 - Instrument profiles:
-  [Override a profile](https://github.com/shaneryall/SkyTwin/blob/v0.1.0/docs/override-a-profile.md)
+  [Override a profile](https://github.com/shaneryall/SkyTwin/blob/v0.1.2/docs/override-a-profile.md)
 - The Python package and training sets:
   [Skytwin README](https://github.com/shaneryall/SkyTwin#readme)
 - Versioning:
-  [Versioning](https://github.com/shaneryall/SkyTwin/blob/v0.1.0/docs/versioning.md)
+  [Versioning](https://github.com/shaneryall/SkyTwin/blob/v0.1.2/docs/versioning.md)
 
 All Skytwin crates share one release version. Each crate requires exactly that version of the
 other Skytwin crates.
 
 For more information about the models, see the
-[references](https://github.com/shaneryall/SkyTwin/blob/v0.1.0/docs/references.md).
+[references](https://github.com/shaneryall/SkyTwin/blob/v0.1.2/docs/references.md).
 
 ## Licence
 
 Skytwin uses the GNU General Public License, version 3 or later. For the licence terms, see
-[`LICENSE`](https://github.com/shaneryall/SkyTwin/blob/v0.1.0/LICENSE); for third-party data and
+[`LICENSE`](https://github.com/shaneryall/SkyTwin/blob/v0.1.2/LICENSE); for third-party data and
 code notices, see
-[`THIRD-PARTY-LICENSES.md`](https://github.com/shaneryall/SkyTwin/blob/v0.1.0/THIRD-PARTY-LICENSES.md).
+[`THIRD-PARTY-LICENSES.md`](https://github.com/shaneryall/SkyTwin/blob/v0.1.2/THIRD-PARTY-LICENSES.md).
 If you use Skytwin in a publication, cite it as described in
-[`CITATION.cff`](https://github.com/shaneryall/SkyTwin/blob/v0.1.0/CITATION.cff).
+[`CITATION.cff`](https://github.com/shaneryall/SkyTwin/blob/v0.1.2/CITATION.cff).

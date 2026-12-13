@@ -43,7 +43,7 @@ GAIA_COLUMNS = {
 """Skytwin catalogue column -> Gaia DR3 column name."""
 
 
-def csv_rows(path: str | os.PathLike) -> tuple[list[str], int]:
+def csv_rows(path: str | os.PathLike[str]) -> tuple[list[str], int]:
     """Header columns and data row count of a CSV file (optionally gzipped)."""
     with open_text(path) as fh:
         head = fh.readline().strip().split(",")
@@ -51,7 +51,7 @@ def csv_rows(path: str | os.PathLike) -> tuple[list[str], int]:
 
 
 def catalog_block(
-    src: str | os.PathLike,
+    src: str | os.PathLike[str],
     mag_limit: float,
     name: str | None = None,
     source: str | None = None,
@@ -64,7 +64,7 @@ def catalog_block(
     directory name; `source` says how to get the catalogue again.
     """
     csv = is_csv(src)
-    blk = {
+    blk: dict[str, Any] = {
         "name": name or os.path.basename(str(src).rstrip("/")),
         "kind": "csv" if csv else "ucac4",
         "mag_limit": round(float(mag_limit), 1),
@@ -95,7 +95,7 @@ def _git_commit() -> str | None:
 def stamp(
     prof: dict[str, Any],
     heads: Iterable[Mapping[str, Any]],
-    inputs: Iterable[str | os.PathLike],
+    inputs: Iterable[str | os.PathLike[str]],
     n_frames: int,
     catalog: dict[str, Any] | None = None,
     sensor: Mapping[str, Any] | None = None,
@@ -129,7 +129,7 @@ def stamp(
     return prof
 
 
-def check(profile_path: str | os.PathLike, catalog_path: str | os.PathLike) -> list[str]:
+def check(profile_path: str | os.PathLike[str], catalog_path: str | os.PathLike[str]) -> list[str]:
     """Problems with using the catalogue at `catalog_path` with the profile; empty when it fits."""
     prof = read_json(profile_path)
     req = prof.get("catalog")
@@ -155,7 +155,7 @@ def check(profile_path: str | os.PathLike, catalog_path: str | os.PathLike) -> l
     return out
 
 
-def describe(profile_path: str | os.PathLike) -> str:
+def describe(profile_path: str | os.PathLike[str]) -> str:
     """Markdown summary of a profile (sensor, image, blocks, catalogue, provenance) and a scene to start from."""
     prof = read_json(profile_path)
     cam = prof.get("camera", {})
@@ -199,7 +199,7 @@ def describe(profile_path: str | os.PathLike) -> str:
             f"Learned by {lr.get('tool')} {lr.get('version')} ({lr.get('commit') or 'commit unknown'}) on "
             f"{lr.get('date_utc')} from {lr.get('frames')} frames: {', '.join(lr.get('inputs', []))}",
         ]
-    scene = {
+    scene: dict[str, Any] = {
         "instrument": os.path.abspath(profile_path),
         "scene": {
             "time": {"start_utc": "2026-01-01T00:00:00Z"},

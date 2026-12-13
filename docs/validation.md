@@ -25,5 +25,26 @@ seed, status, and SHA-256 hashes of the scene, profile, catalogue and every outp
 
 ## Speed
 
-On a 16-core Apple M4 Max, a 1024 × 1024 frame through the example profile renders at about 43
-frames a second.
+After installing the Python package, run the benchmark from the repository root.
+
+```bash
+python scripts/benchmark.py examples/two-streaks.json --frames 10 --workers 2 --repeat 3
+```
+
+It reports median scene load time and frames per second for serial rendering,
+ordered streaming and a tiled YOLO and COCO export. Use a fixed-pointing
+scene with a local catalogue to include catalogue loading in the first
+measurement. Compare runs on the same computer with the same inputs.
+
+From the repository root, use Python 3.11 or later to compare two CLI builds.
+Replace `BEFORE` with the path to the earlier executable and `AFTER` with the later one.
+
+```bash
+python scripts/compare_tle.py BEFORE AFTER
+```
+
+The script repeats the three example TLE records 20 times and renders twelve 64 × 64
+frames in both batch and sequence mode. It checks every output hash against the run record.
+It compares the FITS data and headers apart from the `CREATOR` card. It compares all
+truth files, frame indexes and the remaining provenance apart from the command path, version
+and run times. Each timing is the median of five runs after a warm-up. The builds alternate order.

@@ -57,8 +57,9 @@ the files in [`examples/`](../examples/). Unknown keys are errors.
   and `max_flux_e` that follow N(>F) ∝ F^−0.6.
 - `scene.streaks` lists streaks in pixels. Each has a `start` and an `end`
   (`[x, y]` at shutter open and at shutter close) and a brightness.
-- `scene.time.start_utc` is the shutter-open time. With a time, catalogue
-  stars move to mid-exposure and aberration is applied.
+- `scene.time.start_utc` is the shutter-open time. Exposure timestamps in the
+  sequence index, truth file and FITS header retain up to nine fractional digits. With a time,
+  catalogue stars move to mid-exposure and aberration is applied.
 - `scene.observer` is `"geocenter"` (default), `{"tle": [line1, line2]}`,
   `{"state_vector": {...}}` or `{"ephemeris": [...]}`, all in GCRS km and
   km/s, or a ground site: `{"site": {"latitude_deg", "longitude_deg",
@@ -113,7 +114,9 @@ For each star in a static frame (no tracking, no pointing motion), the
 truth file gives the Cramér–Rao bound on its centroid (`crlb_px`) and flux
 (`crlb_flux_e`): the best precision any method could reach, from the actual
 PSF and noise at that spot. `tools/calibrate`'s `score` command uses it to
-grade detectors.
+grade detectors. The bound accounts for each pixel's flat response and
+measures flux uncertainty in electrons before the flat. Pixels with no
+response contribute no information. Skytwin omits the bounds for a singular fit.
 
 When stars trail (tracking a target, or pointing drift, wobble and jumps),
 each star also gives `trail_start` and `trail_end`: its pixel position at
@@ -131,7 +134,8 @@ astrometric RA/Dec (light-time corrected; what a reduction against the stars
 reports, consistent with the header WCS), range, phase angle, lit fraction,
 whether the Earth blocks it, and magnitude. `flux_e` is the signal drawn and
 `on_image` says whether any lit part of the path falls on the image, and
-`light_curve` gives the signal rate along the traced path.
+`light_curve` gives the signal rate along the traced path, including both
+shutter open and close.
 
 Every star, streak and target also has a `label` for detector training:
 the path along which it was drawn, its matched-filter and peak

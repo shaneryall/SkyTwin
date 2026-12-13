@@ -14,6 +14,11 @@ Every star in such a frame is the same short segment, so the frame's own pixels 
   from how the hits split between the chip's halves.
 """
 
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
 import numpy as np
 from astropy.io import fits
 from scipy import ndimage, signal
@@ -27,29 +32,29 @@ MIN_TRAIL_PX = 8.0
 """Shorter trails are treated as round stars."""
 
 
-def _norm_pdf(z):
-    return np.exp(-0.5 * z * z) / np.sqrt(2 * np.pi)
+def _norm_pdf(z: np.ndarray) -> np.ndarray:
+    return np.asarray(np.exp(-0.5 * z * z) / np.sqrt(2 * np.pi))
 
 
-def _ramp(u, t1, t2, a, b, s):
+def _ramp(u: np.ndarray, t1: float, t2: float, a: float, b: float, s: float) -> np.ndarray:
     """∫ from t1 to t2 of (a + b t) N(u - t; s) dt."""
     z1, z2 = (t1 - u) / s, (t2 - u) / s
-    return (a + b * u) * (ndtr(z2) - ndtr(z1)) - b * s * (_norm_pdf(z2) - _norm_pdf(z1))
+    return np.asarray((a + b * u) * (ndtr(z2) - ndtr(z1)) - b * s * (_norm_pdf(z2) - _norm_pdf(z1)))
 
 
-def _triangle(u, length, s):
+def _triangle(u: np.ndarray, length: float, s: float) -> np.ndarray:
     """A triangle of half-width `length` and peak `length`, smoothed by a Gaussian of σ `s`: the
     autocorrelation of a segment of that length along it."""
-    return _ramp(u, -length, 0.0, length, 1.0, s) + _ramp(u, 0.0, length, length, -1.0, s)
+    return np.asarray(_ramp(u, -length, 0.0, length, 1.0, s) + _ramp(u, 0.0, length, length, -1.0, s))
 
 
-def _sky(d):
+def _sky(d: np.ndarray) -> tuple[Any, Any]:
     """Frame `d` less its large-scale level, and that residual's MAD σ."""
     r = d - _background(d)
     return r, float(mad_sigma(r[::2, ::2])) + 1e-9
 
 
-def geometry(d, x0=0, max_len=600.0):
+def geometry(d: np.ndarray, x0: int = 0, max_len: float = 600.0) -> Any:
     """(length px, angle deg in [0, 180), PSF σ px) of the trails in frame `d`, from its autocorrelation.
 
     The frame (2 × 2 binned for speed) less its large-scale level is used as it is: every star has the
@@ -99,7 +104,7 @@ def geometry(d, x0=0, max_len=600.0):
     )
     peak = prof[W]
 
-    def resid(p):
+    def resid(p: Any) -> Any:
         c, length, s, b = p
         return c * _triangle(u, length, s) / max(length, 1e-3) + b - prof
 
@@ -117,7 +122,7 @@ def geometry(d, x0=0, max_len=600.0):
     return float(2 * length), float(np.degrees(ang) % 180.0), float(2 * s / np.sqrt(2))
 
 
-def survey(files, x0=0):
+def survey(files: Sequence[str], x0: int = 0) -> Any:
     """{file: (length px, angle deg, PSF σ px)} for `files`, from `geometry`; frames where it fails are left
     out."""
     out = {}
@@ -131,7 +136,7 @@ def survey(files, x0=0):
     return out
 
 
-def line_kernel(length, angle_deg):
+def line_kernel(length: float, angle_deg: float) -> Any:
     """A unit-sum line of `length` px at `angle_deg`, drawn with bilinear weights every 0.25 px."""
     t = np.radians(angle_deg)
     n = int(np.ceil(length / 2)) + 2
@@ -147,14 +152,22 @@ def line_kernel(length, angle_deg):
     return k / k.sum()
 
 
-def _rotated(dx, dy, angle_deg):
+def _rotated(dx: Any, dy: Any, angle_deg: float) -> tuple[Any, Any]:
     """Offsets (along, across) the trail direction."""
     t = np.radians(angle_deg)
     c, s = np.cos(t), np.sin(t)
     return dx * c + dy * s, -dx * s + dy * c
 
 
-def centres(d, length, angle_deg, x0=0, sat=None, nsig=6.0, isolate=40.0):
+def centres(
+    d: np.ndarray,
+    length: float,
+    angle_deg: float,
+    x0: int = 0,
+    sat: float | None = None,
+    nsig: float = 6.0,
+    isolate: float = 40.0,
+) -> Any:
     """Trail centres (x, y, mean level along the trail) in frame `d`, brightest first, to a fraction of a
     pixel from the 3 × 3 centroid of the filtered frame.
 
@@ -175,7 +188,7 @@ def centres(d, length, angle_deg, x0=0, sat=None, nsig=6.0, isolate=40.0):
     ys, xs, lv = ys[order], xs[order], lv[order]
     H, W = d.shape
 
-    def sub(k):
+    def sub(k: Any) -> tuple[Any, Any]:
         y, x = ys[k], xs[k]
         if not (0 < y < H - 1 and 0 < x < W - 1):
             return float(x), float(y)
@@ -204,7 +217,16 @@ def centres(d, length, angle_deg, x0=0, sat=None, nsig=6.0, isolate=40.0):
     return out
 
 
-def cross_profile(d, length, angle_deg, x0=0, sat=None, max_stars=200, min_snr=30.0, reach=30.0):
+def cross_profile(
+    d: np.ndarray,
+    length: float,
+    angle_deg: float,
+    x0: int = 0,
+    sat: float | None = None,
+    max_stars: int = 200,
+    min_snr: float = 30.0,
+    reach: float = 30.0,
+) -> tuple[Any, Any, Any]:
     """Offsets across the trail and pixel values over the star's flux per unit length, (V, Y, stars), from
     the middle of isolated trails in frame `d` (`centres`).
 
@@ -249,13 +271,13 @@ def cross_profile(d, length, angle_deg, x0=0, sat=None, max_stars=200, min_snr=3
     return np.concatenate(fv), np.concatenate(fy), len(fv)
 
 
-def _pixel_gauss(v, w):
+def _pixel_gauss(v: np.ndarray, w: float) -> np.ndarray:
     """A unit-flux Gaussian of FWHM `w` integrated over pixels 1 px wide centred at `v`."""
     s = w / FWHM_PER_SIGMA
-    return 0.5 * (erf((v + 0.5) / (s * np.sqrt(2))) - erf((v - 0.5) / (s * np.sqrt(2))))
+    return np.asarray(0.5 * (erf((v + 0.5) / (s * np.sqrt(2))) - erf((v - 0.5) / (s * np.sqrt(2)))))
 
 
-def fit_marginal(V, Y, reach=30.0, step=0.25):
+def fit_marginal(V: Any, Y: np.ndarray, reach: float = 30.0, step: float = 0.25) -> Any:
     """Multi-Gaussian PSF from a stacked profile across trails (`cross_profile`): ({core_fwhm_px, wings,
     chi2, halos}, notes), or (None, notes).
 
@@ -283,10 +305,10 @@ def fit_marginal(V, Y, reach=30.0, step=0.25):
     c, p, e = cen[ok], prof[ok], err[ok]
     w0 = max(float(np.sum(np.clip(p, 0, None) * c * c) / np.sum(np.clip(p, 0, None))) ** 0.5 * 2.355, 1.0)
 
-    def m1(v, amp, f1, a, b):
+    def m1(v: Any, amp: Any, f1: Any, a: Any, b: Any) -> Any:
         return amp * ((1 - f1) * _pixel_gauss(v, a) + f1 * _pixel_gauss(v, b))
 
-    def m2(v, amp, f1, f2, a, b, cc):
+    def m2(v: Any, amp: Any, f1: Any, f2: Any, a: Any, b: Any, cc: Any) -> Any:
         return amp * ((1 - f1 - f2) * _pixel_gauss(v, a) + f1 * _pixel_gauss(v, b) + f2 * _pixel_gauss(v, cc))
 
     try:
@@ -321,7 +343,9 @@ def fit_marginal(V, Y, reach=30.0, step=0.25):
     return best, [f"χ² {chi1:.0f} with one halo" + (f", {best['chi2']:.0f} with two" if best["halos"] == 2 else "")]
 
 
-def psf_from_trails(files, geo, x0=0, sat=None, max_frames=30):
+def psf_from_trails(
+    files: Sequence[str], geo: Any, x0: int = 0, sat: float | None = None, max_frames: int = 30
+) -> tuple[Any, Any, Any, Any]:
     """PSF from the profile across isolated trails in up to `max_frames` of `files` with a trail
     (`geo` from `survey`): (fit or None, stars, frames, notes). See `cross_profile` and `fit_marginal`."""
     use = [f for f in files if f in geo and geo[f][0] >= MIN_TRAIL_PX + 12]
@@ -340,21 +364,21 @@ def psf_from_trails(files, geo, x0=0, sat=None, max_frames=30):
     return fit, stars, frames, notes
 
 
-def marginal_fwhm(comps):
+def marginal_fwhm(comps: Any) -> Any:
     """FWHM of the profile across a trail for a PSF [(fraction, fwhm_px)]."""
     v = np.linspace(0, 30, 3001)
     p = sum(f * np.exp(-0.5 * (v / (w / FWHM_PER_SIGMA)) ** 2) / (w / FWHM_PER_SIGMA) for f, w in comps)
     return float(2 * v[np.argmax(p < 0.5 * p[0])])
 
 
-def trail_box(length, comps, pad=12.0):
+def trail_box(length: float, comps: Any, pad: float = 12.0) -> tuple[Any, Any, Any]:
     """(half length, half width, ring pad) of the photometry box along a trail: 2 FWHM across each side
     of the trail and 2 FWHM beyond each end, the background in a ring `pad` px wide around it."""
     fw = marginal_fwhm(comps)
     return length / 2 + 2 * fw, 2 * fw, pad
 
 
-def aperture_fraction(comps, length, sub=5):
+def aperture_fraction(comps: Any, length: float, sub: int = 5) -> Any:
     """Fraction of a trail's flux that `trail_box` photometry measures: a unit trail of `length` px with
     PSF `comps` is rendered (`sub` × `sub` samples per pixel) and measured the same way, so both the halo
     outside the box and the halo that raises the ring's median count."""
@@ -376,7 +400,7 @@ def aperture_fraction(comps, length, sub=5):
     return float((img[ap] - np.median(img[ring])).sum())
 
 
-def mask(d, length, angle_deg, sat=None, x0=0):
+def mask(d: np.ndarray, length: float, angle_deg: float, sat: float | None = None, x0: int = 0) -> Any:
     """Pixels of `d` that belong to star trails: connected groups over 2.5σ in the frame (less its
     large-scale level, smoothed by 1 px) that reach over half a trail along the trail direction, grown
     by half their width plus 3 px; and pixels at 95% of `sat`, grown by 15 px."""
@@ -411,7 +435,16 @@ def mask(d, length, angle_deg, sat=None, x0=0):
     return out
 
 
-def radiation(files, geo, exposure, area_cm2, x0=0, sat=None, k=8.0, max_frames=40):
+def radiation(
+    files: Sequence[str],
+    geo: Any,
+    exposure: float,
+    area_cm2: float,
+    x0: int = 0,
+    sat: float | None = None,
+    k: float = 8.0,
+    max_frames: int = 40,
+) -> tuple[Any, Any]:
     """Radiation from frames of one `exposure` with trails: ({rate_per_cm2_s, readout_s, first_row} or None,
     notes).
 
@@ -442,6 +475,7 @@ def radiation(files, geo, exposure, area_cm2, x0=0, sat=None, k=8.0, max_frames=
         if count is None:
             count = np.zeros(d.shape, np.uint16)
         count += ndimage.binary_dilation(hit, structure=np.ones((3, 3)))
+    assert count is not None
     h = count.shape[0]
     up = lo = rec = 0.0
     n_up = n_lo = 0
@@ -471,14 +505,27 @@ def radiation(files, geo, exposure, area_cm2, x0=0, sat=None, k=8.0, max_frames=
         notes.append(f"{ratio:.2f}x more in the half read last ({first} read first) -> read-out {ro:.2f} s")
     else:
         notes.append("hits split evenly between the halves: no read-out time")
-    out = {"rate_per_cm2_s": round(per_chip / (area_cm2 * (exposure + ro / 2)), 4)}
+    out: dict[str, Any] = {"rate_per_cm2_s": round(per_chip / (area_cm2 * (exposure + ro / 2)), 4)}
     if ro:
         out.update(readout_s=round(ro, 2), first_row=first)
     notes.append("every event outside the masks counts, so the rate is an upper bound")
     return out, notes
 
 
-def photometry(d, px, py, mag, gain, exposure, comps, length, angle_deg, x0=0, sat=None, col=None):
+def photometry(
+    d: np.ndarray,
+    px: np.ndarray,
+    py: np.ndarray,
+    mag: Any,
+    gain: float,
+    exposure: float,
+    comps: Any,
+    length: float,
+    angle_deg: float,
+    x0: int = 0,
+    sat: float | None = None,
+    col: Any = None,
+) -> Any:
     """Forced photometry of trailed catalogue stars: a `trail_box` along the trail about each predicted
     centre, the background the median of the ring around it, the flux corrected by `aperture_fraction`.
     Stars with a catalogue neighbour under 3 mag fainter whose box overlaps, or a pixel in the box at 95%

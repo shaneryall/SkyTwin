@@ -1,0 +1,58 @@
+name: Reader tests
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "tools/calibrate/**"
+      - "scripts/ci/**"
+      - "fuzz/**"
+      - ".github/workflows/fuzz.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  readers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [config, orbits, catalogue, calibration]
+    env:
+      TARGET: ${{ matrix.target }}
+      DURATION: ${{ github.event_name == 'pull_request' && 60 || 600 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust readers
+        if: matrix.target != 'calibration'
+        run: |
+          rustup toolchain install nightly --profile minimal --no-self-update
+          cargo +nightly install --locked cargo-fuzz@0.13.2
+          mkdir -p fuzz/corpus/{config,orbits,catalogue}
+          cp examples/*.json profiles/*.json fuzz/corpus/config/
+          cp examples/targets.tle fuzz/corpus/orbits/
+          printf 'ra,dec,phot_g_mean_mag\n0,0,9\n' > fuzz/corpus/catalogue/stars.csv
+          cargo +nightly fuzz run "$TARGET" -- -max_total_time="$DURATION" -max_len=65536 -rss_limit_mb=2048 -timeout=10
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.target == 'calibration'
+        with:
+          python-version: "3.13"
+      - name: Calibration readers
+        if: matrix.target == 'calibration'
+        run: |
+          python -m pip install --require-hashes -r scripts/ci/test.txt -r scripts/ci/fuzz.txt
+          mkdir -p fuzz/artifacts/calibration fuzz/corpus/calibration
+          printf '\002x,y\n1,2\n' > fuzz/corpus/calibration/sources
+          printf '\003[{"x":1,"y":2}]' > fuzz/corpus/calibration/table
+          PYTHONPATH=tools/calibrate python fuzz/readers.py fuzz/corpus/calibration -max_total_time="$DURATION" -max_len=16384 -timeout=10 -artifact_prefix=fuzz/artifacts/calibration/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: failing-input-${{ matrix.target }}
+          path: fuzz/artifacts/

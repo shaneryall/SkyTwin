@@ -90,6 +90,27 @@ impl From<f64> for Param {
     }
 }
 
+/// Within each independent draw, linked lists must have the same row count.
+pub(crate) fn validate_groups<'a>(
+    params: impl IntoIterator<Item = (&'static str, &'a Param)>,
+) -> Result<(), String> {
+    let mut groups = HashMap::new();
+    for (scope, p) in params {
+        if let Param::Dist(Dist::EmpiricalLinked(l)) = p {
+            let n = *groups
+                .entry((scope, l.group.as_str()))
+                .or_insert(l.values.len());
+            if n != l.values.len() {
+                return Err(format!(
+                    "linked group {:?}: lists differ in length",
+                    l.group
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Param {
     /// Check the distribution's parameters. `what` names the setting.
     ///

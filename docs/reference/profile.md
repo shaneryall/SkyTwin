@@ -26,9 +26,12 @@ To keep settings that go together together, draw them from the same row:
 "extra_white_adu": { "empirical_linked": { "group": "real_frame", "values": [26, 30, 43] } }
 ```
 
-Every setting in one group takes the entry at the same index, so a frame that
-was measured warm and noisy stays warm and noisy. Lists in one group must
-have the same length.
+Every linked setting in one group and scope takes the entry at the same index, so a frame that
+was measured warm and noisy stays warm and noisy. Lists in that group and scope must
+have the same length. Frame settings share a row across motion, readout faults
+and header errors. Hot pixels, flickering pixels and dust each use a separate
+detector-fixed draw. Reusing a group name across maps does not link them. Sequence
+settling and scene streak settings each have a separate scope.
 
 A distribution is drawn once per frame from the frame's seed, in its own
 stream, so changing a profile setting does not change the pixel noise. Detector maps

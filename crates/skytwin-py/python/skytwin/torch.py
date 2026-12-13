@@ -19,7 +19,9 @@ image; PyTorch's default collation cannot.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import os
+from collections.abc import Callable, Iterator, Sequence
+from typing import Any, TypeVar
 
 import torch
 from torch.utils.data import IterableDataset, get_worker_info
@@ -49,7 +51,7 @@ def detection_target(
     streak_px: float | None = None,
     min_snr: float = 5.0,
     box_format: str = "xyxy",
-) -> tuple[torch.Tensor, dict]:
+) -> tuple[torch.Tensor, dict[str, torch.Tensor | int]]:
     """The frame as a detector's input and target.
 
     The image is :func:`skytwin.labels.stretch` scaled to 0–1, shape
@@ -77,7 +79,7 @@ def detection_target(
             rows.append([(x0 + x1) / 2 / w, (y0 + y1) / 2 / h, (x1 - x0) / w, (y1 - y0) / h])
         classes.append(k)
         snr.append(b.snr)
-    target = {
+    target: dict[str, torch.Tensor | int] = {
         "boxes": torch.tensor(rows, dtype=torch.float32).reshape(-1, 4),
         "labels": torch.tensor(classes, dtype=torch.int64),
         "snr": torch.tensor(snr, dtype=torch.float32),
@@ -86,13 +88,16 @@ def detection_target(
     return torch.from_numpy(img).float().div_(255.0).unsqueeze(0), target
 
 
-def collate(batch: list[tuple[torch.Tensor, object]]) -> tuple[torch.Tensor, list]:
+_T = TypeVar("_T")
+
+
+def collate(batch: list[tuple[torch.Tensor, _T]]) -> tuple[torch.Tensor, list[_T]]:
     """Stack the images of ``(image, target)`` pairs and keep the targets as a list."""
     images, targets = zip(*batch, strict=True)
     return torch.stack(images), list(targets)
 
 
-class FrameDataset(IterableDataset):
+class FrameDataset(IterableDataset[Any]):
     """Frames ``start`` to ``start + count - 1`` of a scene file's batch.
 
     Under a DataLoader each worker renders one contiguous share of the
@@ -101,17 +106,25 @@ class FrameDataset(IterableDataset):
     """
 
     def __init__(
-        self, scene, *, start=0, count=None, seed=None, expected=False, transform=default_transform, threads=None
-    ):
+        self,
+        scene: str | os.PathLike[str] | dict[str, Any],
+        *,
+        start: int = 0,
+        count: int | None = None,
+        seed: int | None = None,
+        expected: bool = False,
+        transform: Callable[[Frame], Any] = default_transform,
+        threads: int | None = None,
+    ) -> None:
         self.scene, self.seed, self.expected = scene, seed, expected
         self.start = start
         self.count = count if count is not None else len(Simulator(scene, seed)) - start
         self.transform, self.threads = transform, threads
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self.count
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         sim = Simulator(self.scene, self.seed)
         info = get_worker_info()
         lo, hi = self.start, self.start + self.count

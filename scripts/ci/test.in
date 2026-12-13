@@ -1,0 +1,15 @@
+maturin==1.16.0
+ruff==0.17.6
+mypy==2.4.1
+pytest==9.2.0
+numpy==2.5.5
+scipy==1.18.1
+astropy==8.0.3
+setuptools==81.0.0
+# CPU torch dependencies
+filelock
+typing-extensions>=4.10
+sympy>=1.13.3
+networkx>=2.5.1
+jinja2
+fsspec>=0.8.5

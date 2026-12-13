@@ -5,6 +5,12 @@ positions and measures them with the same code as the real stars, so the
 pixel width and the stacking are counted exactly once.
 """
 
+from __future__ import annotations
+
+from collections.abc import Sequence
+from os import PathLike
+from typing import Any
+
 import numpy as np
 from astropy.io import fits
 from scipy import ndimage, optimize, special
@@ -15,13 +21,13 @@ R = 40
 """Profile radius, px; smaller for small frames (see `radius_for`)."""
 
 
-def radius_for(shape):
+def radius_for(shape: Any) -> int:
     """Profile radius for a frame: 40 px, or a sixteenth of a small frame's
     side (at least 10), so stamps (radius + 20 px of background) fit."""
     return int(min(R, max(10, min(shape) // 16)))
 
 
-def _profile(cut, rr_off, R=R):
+def _profile(cut: np.ndarray, rr_off: Any, R: int = R) -> Any:
     """Radial profile of a background-subtracted stamp, normalised to the flux within `R`, about its 5×5
     centroid; None when that flux is not positive.
 
@@ -39,7 +45,7 @@ def _profile(cut, rr_off, R=R):
     return [np.mean(cut[(r >= a) & (r < a + 1)]) / tot for a in range(R)]
 
 
-def _fixed_pixels(files, nsig=5.0):
+def _fixed_pixels(files: Sequence[str], nsig: float = 5.0) -> Any:
     """Pixels bright in most frames (hot pixels): high in the median over
     frames of each frame's excess over a local median. Stars move between
     pointings and drop out of the median. None with under 10 frames."""
@@ -57,7 +63,9 @@ def _fixed_pixels(files, nsig=5.0):
     return ndimage.binary_dilation(med > nsig * s, iterations=1)
 
 
-def stack(files, x0=0, peak_range=(3000, 55000), radius=None):
+def stack(
+    files: Sequence[str], x0: int = 0, peak_range: Any = (3000, 55000), radius: int | None = None
+) -> tuple[Any, Any]:
     """Median radial profile of isolated unsaturated stars, each against its own local background.
 
     Candidates are local maxima (9×9) with peaks in `peak_range` ADU, away from hot pixels and from the
@@ -91,23 +99,23 @@ def stack(files, x0=0, peak_range=(3000, 55000), radius=None):
     return np.median(np.array(profs), axis=0), len(profs)
 
 
-def _model(params, offs, R=R):
+def _model(params: Any, offs: Any, R: int = R) -> Any:
     """Median profile of a three-Gaussian star (σ px and fractions in `params`) rendered at the sub-pixel
     offsets `offs` and measured like a real one."""
     s1, f2, s2, f3, s3 = params
     comps = [(1 - f2 - f3, s1), (f2, s2), (f3, s3)]
     yy, xx = np.mgrid[-R - 20 : R + 21, -R - 20 : R + 21]
 
-    def pixel_integral(a, b, c, s):
+    def pixel_integral(a: Any, b: Any, c: Any, s: Any) -> Any:
         return 0.5 * (special.erf((b - c) / (np.sqrt(2) * s)) - special.erf((a - c) / (np.sqrt(2) * s)))
 
-    def g(cx, cy, s):
+    def g(cx: Any, cy: Any, s: Any) -> Any:
         return pixel_integral(xx - 0.5, xx + 0.5, cx, s) * pixel_integral(yy - 0.5, yy + 0.5, cy, s)
 
     return np.median([_profile(sum(f * g(ox, oy, s) for f, s in comps), (yy, xx), R) for ox, oy in offs], axis=0)
 
 
-def fit(profile, n_fit=20):
+def fit(profile: Any, n_fit: int = 20) -> Any:
     """Core FWHM and two wings (fraction, FWHM in px) fitted to the inner `n_fit` px of a stacked profile.
 
     Residuals are weighted by 10% of the profile plus a floor; parameters outside 0.3 < σ1 < σ2 < σ3 < 20,
@@ -118,7 +126,7 @@ def fit(profile, n_fit=20):
     n_fit = min(n_fit, R)
     offs = np.random.default_rng(1).uniform(-0.5, 0.5, (40, 2))
 
-    def resid(p):
+    def resid(p: Any) -> Any:
         s1, f2, s2, f3, s3 = p
         if not (0.3 < s1 < s2 < s3 < 20 and f2 >= 0 and f3 >= 0 and f2 + f3 < 0.8):
             return np.full(n_fit, 1e3)
@@ -133,7 +141,7 @@ def fit(profile, n_fit=20):
     }
 
 
-def run(files, x0, out_path):
+def run(files: Sequence[str], x0: int, out_path: PathLike[str] | str) -> Any:
     """Stack and fit the stars in `files` (see `stack` and `fit`), write the result to `out_path` and return it."""
     prof, n = stack(files, x0)
     res = fit(prof)

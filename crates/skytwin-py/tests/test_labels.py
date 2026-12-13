@@ -326,3 +326,107 @@ def test_one_frame_export_keeps_its_frame_for_training():
     assert val_count(10, 0.25) == 3
     assert val_count(10, 0.0) == 0
     assert val_count(0, 0.5) == 0
+
+
+def test_extend_replaces_both_splits_and_records_inputs(tmp_path):
+    """Increasing the frame count moves previous validation frames to training."""
+    import hashlib
+
+    scene = tmp_path / "scene.json"
+    scene.write_text(json.dumps(SCENE))
+    out = tmp_path / "dataset"
+    args = [str(scene), str(out), "--format", "yolo", "--format", "coco"]
+    assert export([*args, "--frames", "2", "--keep-truth"]) == 0
+    previous = (out / "images/val/000001.png").read_bytes()
+    (out / "notes.md").write_text("keep")
+    assert export([*args, "--frames", "4", "--overwrite"]) == 0
+    assert (out / "images/train/000001.png").read_bytes() == previous
+    assert not (out / "truth").exists()
+    assert (out / "notes.md").read_text() == "keep"
+    assert f"path: {out.resolve()}\n" in (out / "data.yaml").read_text()
+    m = json.loads((out / "skytwin.json").read_text())
+    assert m["seed"] is None
+    assert m["effective_seed"] == SCENE["seed"]
+    assert m["input_sha256"][str(scene)] == hashlib.sha256(scene.read_bytes()).hexdigest()
+    for split, indices in (("train", range(3)), ("val", [3])):
+        stems = {f"{k:06d}" for k in indices}
+        for folder in ("images", "labels"):
+            assert {p.stem for p in (out / folder / split).iterdir()} == stems
+        c = json.loads((out / "annotations" / f"instances_{split}.json").read_text())
+        assert {i["file_name"] for i in c["images"]} == {s + ".png" for s in stems}
+        assert [a["id"] for a in c["annotations"]] == list(range(1, len(c["annotations"]) + 1))
+    assert export([str(scene), str(out), "--frames", "1", "--tile", "64", "--seed", "42", "--overwrite"]) == 0
+    assert not (out / "images/val").exists() and not (out / "annotations").exists()
+    manifest = json.loads((out / "skytwin.json").read_text())
+    assert manifest["effective_seed"] == manifest["seed"] == 42
+
+
+@pytest.mark.parametrize("failure", ["write", "rename", "foreign", "unlisted"])
+def test_export_failure_preserves_existing_set(tmp_path, monkeypatch, failure):
+    from pathlib import Path
+
+    scene = tmp_path / "scene.json"
+    scene.write_text(json.dumps(SCENE))
+    out = tmp_path / "dataset"
+    args = [str(scene), str(out)]
+    assert export(args) == 0
+
+    def fail_write(*args):
+        raise OSError("disk full")
+
+    rename = Path.rename
+
+    def fail_rename(src, dst):
+        if dst == out / "labels" and src.parent.name.startswith(".skytwin-") and src.parent.name != ".skytwin-backup":
+            raise OSError("rename failed")
+        return rename(src, dst)
+
+    if failure == "write":
+        monkeypatch.setattr(lab, "write_png", fail_write)
+    elif failure == "rename":
+        monkeypatch.setattr(Path, "rename", fail_rename)
+    elif failure == "unlisted":
+        (out / "images/train/123456.png").write_bytes(b"keep")
+    else:
+        (out / "labels/train/notes.txt").write_text("keep")
+
+    def files():
+        return {p: p.read_bytes() for p in out.rglob("*") if p.is_file()}
+
+    before = files()
+    assert export([*args, "--frames", "3", "--overwrite"]) != 0
+    assert files() == before
+
+
+@pytest.mark.parametrize(("size", "overlap"), [(0, 0), (-1, 0), (32, -8), (32, 32), (None, 1)])
+def test_invalid_tiling_is_refused(size, overlap):
+    with pytest.raises(ValueError):
+        lab.tiles(96, 96, size, overlap)
+
+
+def test_invalid_export_options_leave_no_dataset(tmp_path):
+    path = tmp_path / "scene.json"
+    path.write_text(json.dumps(SCENE))
+    out = tmp_path / "set"
+    for args in (["--frames", "-1"], ["--start", "-1"], ["--tile", "0"], ["--overlap", "-1"], ["--min-snr", "nan"]):
+        assert export([str(path), str(out), *args]) == 2
+        assert not out.exists()
+
+
+@pytest.mark.parametrize("selection", [["--frames", "0"], ["--start", "2"]])
+def test_empty_export_keeps_manifest_and_split_layout(tmp_path, selection):
+    scene = tmp_path / "scene.json"
+    scene.write_text(json.dumps(SCENE))
+    out = tmp_path / "empty"
+    args = [str(scene), str(out), "--format", "yolo", "--format", "coco", *selection]
+    for extra, seed in [([], SCENE["seed"]), (["--overwrite", "--seed", "0"], 0)]:
+        assert export([*args, *extra]) == 0
+        manifest = json.loads((out / "skytwin.json").read_text())
+        assert manifest["effective_seed"] == seed
+        assert manifest["frames"]["count"] == manifest["counts"]["train"]["images"] == 0
+        for folder in ("images", "labels"):
+            assert list((out / folder / "train").iterdir()) == []
+            assert not (out / folder / "val").exists()
+        assert (out / "data.yaml").is_file()
+        coco = json.loads((out / "annotations/instances_train.json").read_text())
+        assert coco["images"] == coco["annotations"] == []
