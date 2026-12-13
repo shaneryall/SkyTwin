@@ -1181,8 +1181,10 @@ Ultralytics, DETR or another detector. This page exports 20 frames of an example
 </ol>
 <div class="highlight"><pre><span></span><code>skytwin-export<span class="w"> </span>examples/dirty-frame.json<span class="w"> </span>out/<span class="w"> </span>--frames<span class="w"> </span><span class="m">20</span><span class="w"> </span>--format<span class="w"> </span>yolo<span class="w"> </span>--format<span class="w"> </span>coco<span class="w"> </span>--tile<span class="w"> </span><span class="m">640</span><span class="w"> </span>--overlap<span class="w"> </span><span class="m">64</span>
 </code></pre></div>
-<p>Frame k is the scene's frame k with seed + k, so running the command again with a larger
-   <code>--frames</code> extends the same set.</p>
+<p>To extend a set, keep the same <code>--start</code>, set <code>--frames</code> to the new total
+   and add <code>--overwrite</code>. Frame k still uses the base seed plus k. The exporter
+   replaces both splits, so some validation frames can move into training.
+   Use a new folder for a separate range.</p>
 <ol>
 <li>Point your trainer at the output. For Ultralytics, give it <code>out/data.yaml</code>; for COCO tools,
    <code>out/annotations/instances_train.json</code> and <code>instances_val.json</code>.</li>

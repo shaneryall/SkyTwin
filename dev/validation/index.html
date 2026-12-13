@@ -1181,8 +1181,22 @@ pixel outside its footprint: the same seed with and without a satellite gives an
 clean/dirty pair. Every run writes <code>name.provenance.json</code> with the Skytwin version, command,
 seed, status, and SHA-256 hashes of the scene, profile, catalogue and every output.</p>
 <h2 id="speed">Speed<a class="headerlink" href="#speed" title="Permanent link">&para;</a></h2>
-<p>On a 16-core Apple M4 Max, a 1024 × 1024 frame through the example profile renders at about 43
-frames a second.</p>
+<p>After installing the Python package, run the benchmark from the repository root.</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>scripts/benchmark.py<span class="w"> </span>examples/two-streaks.json<span class="w"> </span>--frames<span class="w"> </span><span class="m">10</span><span class="w"> </span>--workers<span class="w"> </span><span class="m">2</span><span class="w"> </span>--repeat<span class="w"> </span><span class="m">3</span>
+</code></pre></div>
+<p>It reports median scene load time and frames per second for serial rendering,
+ordered streaming and a tiled YOLO and COCO export. Use a fixed-pointing
+scene with a local catalogue to include catalogue loading in the first
+measurement. Compare runs on the same computer with the same inputs.</p>
+<p>From the repository root, use Python 3.11 or later to compare two CLI builds.
+Replace <code>BEFORE</code> with the path to the earlier executable and <code>AFTER</code> with the later one.</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>scripts/compare_tle.py<span class="w"> </span>BEFORE<span class="w"> </span>AFTER
+</code></pre></div>
+<p>The script repeats the three example TLE records 20 times and renders twelve 64 × 64
+frames in both batch and sequence mode. It checks every output hash against the run record.
+It compares the FITS data and headers apart from the <code>CREATOR</code> card. It compares all
+truth files, frame indexes and the remaining provenance apart from the command path, version
+and run times. Each timing is the median of five runs after a warm-up. The builds alternate order.</p>
 
 
 

@@ -1742,9 +1742,12 @@ forms:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">"pedestal_adu"</span><span class="p">:</span><span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="nt">"empirical_linked"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"group"</span><span class="p">:</span><span class="w"> </span><span class="s2">"real_frame"</span><span class="p">,</span><span class="w"> </span><span class="nt">"values"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">24</span><span class="p">,</span><span class="w"> </span><span class="mi">31</span><span class="p">,</span><span class="w"> </span><span class="mi">78</span><span class="p">]</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">},</span>
 <span class="nt">"extra_white_adu"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"empirical_linked"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"group"</span><span class="p">:</span><span class="w"> </span><span class="s2">"real_frame"</span><span class="p">,</span><span class="w"> </span><span class="nt">"values"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">26</span><span class="p">,</span><span class="w"> </span><span class="mi">30</span><span class="p">,</span><span class="w"> </span><span class="mi">43</span><span class="p">]</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
 </code></pre></div>
-<p>Every setting in one group takes the entry at the same index, so a frame that
-was measured warm and noisy stays warm and noisy. Lists in one group must
-have the same length.</p>
+<p>Every linked setting in one group and scope takes the entry at the same index, so a frame that
+was measured warm and noisy stays warm and noisy. Lists in that group and scope must
+have the same length. Frame settings share a row across motion, readout faults
+and header errors. Hot pixels, flickering pixels and dust each use a separate
+detector-fixed draw. Reusing a group name across maps does not link them. Sequence
+settling and scene streak settings each have a separate scope.</p>
 <p>A distribution is drawn once per frame from the frame's seed, in its own
 stream, so changing a profile setting does not change the pixel noise. Detector maps
 (hot pixels, bad columns, flat field) use a separate, fixed <code>detector_seed</code>,

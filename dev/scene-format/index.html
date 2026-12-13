@@ -1215,8 +1215,9 @@ the files in <a href="https://github.com/shaneryall/SkyTwin/blob/main/examples">
   and <code>max_flux_e</code> that follow N(&gt;F) ∝ F^−0.6.</li>
 <li><code>scene.streaks</code> lists streaks in pixels. Each has a <code>start</code> and an <code>end</code>
   (<code>[x, y]</code> at shutter open and at shutter close) and a brightness.</li>
-<li><code>scene.time.start_utc</code> is the shutter-open time. With a time, catalogue
-  stars move to mid-exposure and aberration is applied.</li>
+<li><code>scene.time.start_utc</code> is the shutter-open time. Exposure timestamps in the
+  sequence index, truth file and FITS header retain up to nine fractional digits. With a time,
+  catalogue stars move to mid-exposure and aberration is applied.</li>
 <li><code>scene.observer</code> is <code>"geocenter"</code> (default), <code>{"tle": [line1, line2]}</code>,
   <code>{"state_vector": {...}}</code> or <code>{"ephemeris": [...]}</code>, all in GCRS km and
   km/s, or a ground site: <code>{"site": {"latitude_deg", "longitude_deg",
@@ -1269,7 +1270,9 @@ on); each target records <code>photons</code> too.</p>
 truth file gives the Cramér–Rao bound on its centroid (<code>crlb_px</code>) and flux
 (<code>crlb_flux_e</code>): the best precision any method could reach, from the actual
 PSF and noise at that spot. <code>tools/calibrate</code>'s <code>score</code> command uses it to
-grade detectors.</p>
+grade detectors. The bound accounts for each pixel's flat response and
+measures flux uncertainty in electrons before the flat. Pixels with no
+response contribute no information. Skytwin omits the bounds for a singular fit.</p>
 <p>When stars trail (tracking a target, or pointing drift, wobble and jumps),
 each star also gives <code>trail_start</code> and <code>trail_end</code>: its pixel position at
 shutter open and close. With <code>x</code>, <code>y</code> (the mid-exposure position) they let
@@ -1284,7 +1287,8 @@ astrometric RA/Dec (light-time corrected; what a reduction against the stars
 reports, consistent with the header WCS), range, phase angle, lit fraction,
 whether the Earth blocks it, and magnitude. <code>flux_e</code> is the signal drawn and
 <code>on_image</code> says whether any lit part of the path falls on the image, and
-<code>light_curve</code> gives the signal rate along the traced path.</p>
+<code>light_curve</code> gives the signal rate along the traced path, including both
+shutter open and close.</p>
 <p>Every star, streak and target also has a <code>label</code> for detector training:
 the path along which it was drawn, its matched-filter and peak
 signal-to-noise ratios against the frame's noise, how far from the path it

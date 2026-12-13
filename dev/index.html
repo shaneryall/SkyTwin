@@ -403,10 +403,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#licence" class="md-nav__link">
+  <a href="#author" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Licence
+        Author
       
     </span>
   </a>
@@ -414,10 +414,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#author" class="md-nav__link">
+  <a href="#licence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Author
+        Licence
       
     </span>
   </a>
@@ -1248,10 +1248,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#licence" class="md-nav__link">
+  <a href="#author" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Licence
+        Author
       
     </span>
   </a>
@@ -1259,10 +1259,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#author" class="md-nav__link">
+  <a href="#licence" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Author
+        Licence
       
     </span>
   </a>
@@ -1325,19 +1325,38 @@ WISE W1, the CASSIOPE Fast Auroral Imager, and ground cameras at Ckoirama and As
 pixel scales from 0.934 to 380 arcseconds. Each has its own noise, star shapes and
 background." src="images/profiles.png" /></p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
-<p>The command needs Rust 1.85 or later. To install it from a checkout:</p>
-<div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>--path<span class="w"> </span>crates/skytwin-cli
+<p>Download the <a href="https://github.com/shaneryall/SkyTwin/releases">release archive</a> for your
+operating system and processor. Check the archive before unpacking it. With the GitHub CLI,
+replace <code>ARCHIVE</code> with the downloaded file name.</p>
+<div class="highlight"><pre><span></span><code>gh<span class="w"> </span>attestation<span class="w"> </span>verify<span class="w"> </span>ARCHIVE<span class="w"> </span>--repo<span class="w"> </span>shaneryall/SkyTwin
 </code></pre></div>
-<p>The Python package, which also provides the <code>skytwin-export</code> command, and <code>skytwin-calibrate</code>
-need Python 3.10 or later. In a virtual environment, from the repository root:</p>
+<p>To check every file in a downloaded release, put all the files listed in
+<code>SHA256SUMS</code> and the checksum file itself in one
+directory. On Linux, run this command there.</p>
+<div class="highlight"><pre><span></span><code>sha256sum<span class="w"> </span>--check<span class="w"> </span>SHA256SUMS
+</code></pre></div>
+<p>The archive includes the command, examples and a CycloneDX software inventory.
+Run the command from the extracted folder with <code>./skytwin</code> (<code>.\skytwin.exe</code> on Windows).</p>
+<p>To build from a checkout, use Rust 1.85 or later.</p>
+<div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>install<span class="w"> </span>--locked<span class="w"> </span>--path<span class="w"> </span>crates/skytwin-cli
+</code></pre></div>
+<p>To install the Python package and <code>skytwin-export</code> from source, keep Rust installed.
+Activate a Python 3.10 or later virtual environment and run this from the repository root.</p>
 <div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>./crates/skytwin-py
 </code></pre></div>
+<p>Install <code>skytwin-calibrate</code> separately in the same environment.</p>
 <div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span>tools/calibrate
 </code></pre></div>
 <p>A star catalogue, a UCAC4 directory or a Gaia CSV extract, is optional; scenes need one only for
 real skies.</p>
 <h2 id="quick-start">Quick start<a class="headerlink" href="#quick-start" title="Permanent link">&para;</a></h2>
-<p>Render the example scene from the repository root:</p>
+<p>From the unpacked archive on macOS or Linux, render the example scene.</p>
+<div class="highlight"><pre><span></span><code>./skytwin<span class="w"> </span>examples/two-streaks.json<span class="w"> </span>out/two-streaks.fits
+</code></pre></div>
+<p>On Windows, use PowerShell.</p>
+<div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">skytwin</span><span class="p">.</span><span class="n">exe</span> <span class="n">examples</span><span class="p">/</span><span class="n">two-streaks</span><span class="p">.</span><span class="n">json</span> <span class="n">out</span><span class="p">/</span><span class="n">two-streaks</span><span class="p">.</span><span class="n">fits</span>
+</code></pre></div>
+<p>From a source checkout, use Cargo.</p>
 <div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>run<span class="w"> </span>--release<span class="w"> </span>-p<span class="w"> </span>skytwin-cli<span class="w"> </span>--<span class="w"> </span>examples/two-streaks.json<span class="w"> </span>out/two-streaks.fits
 </code></pre></div>
 <p>This writes <code>out/two-streaks.fits</code>, its answer key <code>out/two-streaks.truth.json</code>, and
@@ -1359,8 +1378,8 @@ where the streak's light falls; the difference panel is on a linear scale:</p>
 <p><img alt="Two identical star fields, the second with a satellite streak, and their absolute difference,
 which is black except for the streak." src="images/clean-dirty.png" /></p>
 <h2 id="training-sets">Training sets<a class="headerlink" href="#training-sets" title="Permanent link">&para;</a></h2>
-<p>The <code>--frames</code> option renders independent frames on all cores, and frame k uses the scene's seed
-plus k. To render 20 frames of <code>examples/dirty-frame.json</code> from the repository root:</p>
+<p>With <code>skytwin</code> on your PATH, <code>--frames</code> renders independent frames on all cores. Frame k uses the
+seed plus k. From the repository root, render 20 frames of <code>examples/dirty-frame.json</code>.</p>
 <div class="highlight"><pre><span></span><code>skytwin<span class="w"> </span>examples/dirty-frame.json<span class="w"> </span>out/batch/f.fits<span class="w"> </span>--frames<span class="w"> </span><span class="m">20</span><span class="w"> </span>--compact-truth
 </code></pre></div>
 <p>Each frame of this scene is a 2 MB FITS file, so a set of 50,000 frames takes about 105 GB.</p>
@@ -1489,9 +1508,6 @@ in <a href="https://github.com/shaneryall/SkyTwin/issues">Issues</a>. Report a v
 <p>If you use Skytwin in published work, cite it as <a href="https://github.com/shaneryall/SkyTwin/blob/main/CITATION.cff">CITATION.cff</a> gives. The DOI
 <a href="https://doi.org/10.5281/zenodo.24544458">10.5281/zenodo.24544458</a> covers every version; each
 release also has a DOI of its own on Zenodo.</p>
-<h2 id="licence">Licence<a class="headerlink" href="#licence" title="Permanent link">&para;</a></h2>
-<p>Skytwin uses the GNU General Public License, version 3 or later; see <a href="https://github.com/shaneryall/SkyTwin/blob/main/LICENSE">LICENSE</a>.
-Third-party data and code notices are in <a href="https://github.com/shaneryall/SkyTwin/blob/main/THIRD-PARTY-LICENSES.md">THIRD-PARTY-LICENSES.md</a>.</p>
 <h2 id="author">Author<a class="headerlink" href="#author" title="Permanent link">&para;</a></h2>
 <p><a href="https://shaneryall.com">Shane Ryall</a> is a Canadian AI
 researcher and engineer working across artificial
@@ -1501,6 +1517,9 @@ computing.</p>
 <li>Website: https://shaneryall.com</li>
 <li>GitHub: https://github.com/shaneryall</li>
 </ul>
+<h2 id="licence">Licence<a class="headerlink" href="#licence" title="Permanent link">&para;</a></h2>
+<p>Skytwin uses the GNU General Public License, version 3 or later; see <a href="https://github.com/shaneryall/SkyTwin/blob/main/LICENSE">LICENSE</a>.
+Third-party data and code notices are in <a href="https://github.com/shaneryall/SkyTwin/blob/main/THIRD-PARTY-LICENSES.md">THIRD-PARTY-LICENSES.md</a>.</p>
 
 
 

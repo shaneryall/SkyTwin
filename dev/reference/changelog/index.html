@@ -874,6 +874,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#012---2026-12-13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.1.2 - 2026-12-13
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.1.2 - 2026-12-13">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fixed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#010---2026-11-25" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -886,7 +936,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#added" class="md-nav__link">
+  <a href="#added_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Added
@@ -1126,6 +1176,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#012---2026-12-13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.1.2 - 2026-12-13
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.1.2 - 2026-12-13">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fixed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#010---2026-11-25" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1138,7 +1238,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#added" class="md-nav__link">
+  <a href="#added_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Added
@@ -1174,9 +1274,51 @@
 <p>All notable changes to Skytwin are listed here. The format follows
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and versions follow
 <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
-<h2 id="unreleased"><a href="https://github.com/shaneryall/SkyTwin/compare/v0.1.0...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
-<h2 id="010---2026-11-25"><a href="https://github.com/shaneryall/SkyTwin/releases/tag/v0.1.0">0.1.0</a> - 2026-11-25<a class="headerlink" href="#010---2026-11-25" title="Permanent link">&para;</a></h2>
+<h2 id="unreleased"><a href="https://github.com/shaneryall/SkyTwin/compare/v0.1.2...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
+<h2 id="012---2026-12-13"><a href="https://github.com/shaneryall/SkyTwin/compare/v0.1.0...v0.1.2">0.1.2</a> - 2026-12-13<a class="headerlink" href="#012---2026-12-13" title="Permanent link">&para;</a></h2>
+<h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>skytwin-export --overwrite</code> finishes writing a new training set before
+  replacing the previous one. It checks the previous manifest, file names and
+  frame range before replacing a set. Keep enough
+  free space for both sets, or choose a fresh output directory.</li>
+<li>Invalid tile dimensions fail before rendering. COCO annotations stream
+  to disk. Empty ranges still produce an empty training split.</li>
+<li>Centroid and incident-flux uncertainties account for each pixel's flat
+  response. A fully masked source has no finite bound.</li>
+<li>Linked frame settings now share their sampled row across pointing motion,
+  header errors and readout faults. Invalid distributions fail validation
+  before sampling. Detector maps keep their own independent draws.</li>
+<li>Sequences retain up to nine fractional digits in exposure times. <strong>Pixels
+  can change</strong> for sequences that previously rounded times to milliseconds
+  and for scenes affected by the corrected linked draws.</li>
+<li>Target light curves include shutter close. Detector scoring follows the
+  recorded path of curved streaks and targets.</li>
+</ul>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Read the base seed from <code>Simulator.seed</code> even when the batch is empty.
+  From the root of a checkout with the Python package installed, check the
+  seed without rendering a frame.</li>
+</ul>
+<div class="highlight"><pre><span></span><code>skytwin-export<span class="w"> </span>examples/two-streaks.json<span class="w"> </span>out/empty<span class="w"> </span>--frames<span class="w"> </span><span class="m">0</span><span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span>
+</code></pre></div>
+<p>The <code>effective_seed</code> in <code>out/empty/skytwin.json</code> is 42.
+- Export manifests now record the base seed in <code>effective_seed</code> and file
+  hashes in <code>input_sha256</code>. The existing <code>seed</code> field still records the
+  command-line override, or <code>null</code>.
+- <code>scripts/benchmark.py</code> measures loading, rendering, streaming and export.
+- The citation includes the Zenodo DOI and the author's ORCID.</p>
+<h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Batches and sequences parse the target file once per run.</li>
+<li>Skytwin uses <code>fayde-core</code> and <code>fayde-catalog</code> 0.4.0.</li>
+<li>The Rust packages require <code>serde_json</code> 1.0.157 or later. The lockfile now
+  uses Serde 1.0.230.</li>
+<li>The README and package metadata include updated links and author details.</li>
+</ul>
+<h2 id="010---2026-11-25"><a href="https://github.com/shaneryall/SkyTwin/releases/tag/v0.1.0">0.1.0</a> - 2026-11-25<a class="headerlink" href="#010---2026-11-25" title="Permanent link">&para;</a></h2>
+<h3 id="added_1">Added<a class="headerlink" href="#added_1" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>skytwin --version</code> prints the version, for bug reports.</li>
 <li>Training labels: every star, streak and target in the truth carries a

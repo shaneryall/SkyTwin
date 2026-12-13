@@ -22,6 +22,10 @@ A scene file loaded once, to render many frames.
 
 `scene` is a path to a scene file or the same content as a dict. Instrument profile paths inside it are read relative to the working directory. `seed` replaces the file's seed.
 
+#### `seed`
+
+The base seed after any override, including for an empty batch.
+
 #### `render(index=0, *, expected=False)`
 
 Render frame `index` (thread-safe; the GIL is released).
@@ -162,6 +166,10 @@ Ultralytics oriented-box labels: `class x1 y1 x2 y2 x3 y3 x4 y4`, normalised.
 
 COCO annotations (`bbox` as `[x, y, w, h]`, category ids from 1), each with a `skytwin` record: form, signal-to-noise, saturation, rotated box and source in the truth.
 
+### `validate_tiling(size, overlap)`
+
+Reject tiles with empty pixels, gaps or no forward progress.
+
 ### `tiles(width, height, size=None, overlap=0)`
 
 Tiles `(x0, y0, w, h)` of at most `size` px covering the image, overlapping by at least `overlap` px, the last in each row and column flush with the edge. One tile (the image) without a size.
@@ -196,7 +204,7 @@ Each DataLoader worker renders its own share of the indices, on `threads` Rust t
 
 ### `FrameDataset`
 
-Bases: `IterableDataset`
+Bases: `IterableDataset[Any]`
 
 Frames `start` to `start + count - 1` of a scene file's batch.
 

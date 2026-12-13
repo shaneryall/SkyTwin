@@ -1372,7 +1372,7 @@ longer a rectangle (YOLO-OBB and COCO's <code>rotated_box</code> give the corner
 <tr>
 <td><code>--frames</code></td>
 <td>Frames to render</td>
-<td>the scene's <code>batch.frames</code>, else 1</td>
+<td>remaining batch frames from <code>--start</code></td>
 </tr>
 <tr>
 <td><code>--start</code></td>
@@ -1451,9 +1451,18 @@ longer a rectangle (YOLO-OBB and COCO's <code>rotated_box</code> give the corner
 </tr>
 </tbody>
 </table>
-<p>Frame k is the scene's frame k, with seed + k, so a set can be rebuilt or
-extended exactly. The last <code>--val</code> share of the frames
-forms the validation split, and all tiles of a frame stay in its split.</p>
+<p>Frame k uses the base seed plus k. For a non-empty export, Skytwin uses the
+last <code>--val</code> share of frames for validation, rounding up while keeping at least
+one training frame. All tiles from a frame stay together. With <code>--frames 0</code>,
+or if you omit <code>--frames</code> when no batch frames remain, you get a manifest
+and an empty training split. An explicit count can extend beyond the batch.
+Set <code>--tile</code> to a positive size and <code>--overlap</code> to at least 0 and less than that size.</p>
+<p>Use <code>--overwrite</code> to rebuild the selected range. The exporter writes a temporary set
+in the output directory before replacing the old images, labels, annotations,
+truth, YAML and manifest. Keep enough disk space for both sets. Use separate
+directories for different datasets or shards. Close readers during replacement.
+If the output contains unrecognised files in a managed directory, use a fresh
+destination. Unrelated files at the top level stay in place.</p>
 <h2 id="output-files">Output files<a class="headerlink" href="#output-files" title="Permanent link">&para;</a></h2>
 <p>The output folder holds:</p>
 <div class="highlight"><pre><span></span><code>images/{train,val}/000123.png              000123_04.png for tile 4
@@ -1462,6 +1471,9 @@ data.yaml                                  Ultralytics dataset file
 annotations/instances_{train,val}.json     COCO
 skytwin.json                               scene, options and counts
 </code></pre></div>
+<p>In <code>skytwin.json</code>, <code>effective_seed</code> is the base seed and <code>seed</code> is
+the command-line value, or <code>null</code>. <code>input_sha256</code> maps paths to hashes of the
+scene and any instrument, TLE and CSV files. UCAC4 directories are excluded.</p>
 <p>YOLO label lines are <code>class cx cy w h</code>, and YOLO-OBB lines are
 <code>class x1 y1 x2 y2 x3 y3 x4 y4</code>, all as fractions of the tile size. COCO
 category ids start at 1, image file names are relative to

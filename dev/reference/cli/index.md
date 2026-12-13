@@ -1,6 +1,6 @@
 # Command-line reference
 
-Each command's options and defaults, as printed by its `--help` option in `skytwin 0.1.0`. For tasks and examples, see the guides.
+Each command's options and defaults, as printed by its `--help` option in `skytwin 0.1.2`. For tasks and examples, see the guides.
 
 ## skytwin
 

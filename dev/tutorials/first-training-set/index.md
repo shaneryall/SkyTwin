@@ -7,10 +7,10 @@ In \[ \]:
 Copied!
 
 ```
-%pip install -q skytwin==0.1.0 matplotlib
+%pip install -q skytwin==0.1.2 matplotlib
 ```
 
-%pip install -q skytwin==0.1.0 matplotlib
+%pip install -q skytwin==0.1.2 matplotlib
 
 ## Describe the camera[¶](#describe-the-camera)
 
